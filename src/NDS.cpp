@@ -633,13 +633,16 @@ bool NDS::DoSavestate(Savestate* file)
     file->Section("NDSG");
 
     u32 config = GetSavestateConfig();
+    if (GBACartSlot.WriterActive() && NDSCartSlot.HasNCard())
+        return false; // USB controller is external to the checkpoint.
+    if (NDSCartSlot.HasNCard()) config |= (1u << 17); // NCRD section required
     if (file->Saving)
     {
         file->Var32(&config);
     }
     else
     {
-        u32 config_chk;
+        u32 config_chk = 0;
         file->Var32(&config_chk);
         if (config_chk != config)
         {
@@ -648,6 +651,18 @@ bool NDS::DoSavestate(Savestate* file)
         }
     }
 
+    // Check the cart and image before replacing CPU RAM. A foreign or
+    // damaged checkpoint must leave the current run on its own overlay.
+    if (!file->Saving && NDSCartSlot.HasNCard())
+    {
+        if (!NDSCartSlot.NCardState(file))
+        {
+            file->Error = true;
+            return false;
+        }
+        file->Section("NDSG");
+        file->Var32(&config);
+    }
     file->VarArray(MainRAM, MainRAMMaxSize);
     file->VarArray(SharedWRAM, SharedWRAMSize);
     file->VarArray(ARM7WRAM, ARM7WRAMSize);
@@ -755,6 +770,11 @@ bool NDS::DoSavestate(Savestate* file)
     Wifi.DoSavestate(file);
 
     DoSavestateExtra(file); // Handles DSi state if applicable
+    if (file->Saving && NDSCartSlot.HasNCard() && !NDSCartSlot.NCardState(file))
+    {
+        file->Error = true;
+        return false;
+    }
 
     if (!file->Saving)
     {
@@ -841,6 +861,7 @@ u64 NDS::NextTarget()
 void NDS::RunSystem(u64 timestamp)
 {
     SysTimestamp = timestamp;
+    if (NDSCartSlot.HasNCard()) NDSCartSlot.AdvanceNCard(timestamp);
 
     u32 mask = SchedListMask;
     for (int i = 0; i < Event_MAX; i++)
@@ -890,6 +911,7 @@ void NDS::RunSystemSleep(u64 timestamp)
 {
     u64 offset = timestamp - SysTimestamp;
     SysTimestamp = timestamp;
+    if (NDSCartSlot.HasNCard()) NDSCartSlot.AdvanceNCard(timestamp);
 
     u32 mask = SchedListMask;
     for (int i = 0; i < Event_MAX; i++)
@@ -1064,6 +1086,11 @@ u32 NDS::RunFrame()
 
     // In the context of TASes, frame count is traditionally the primary measure of emulated time,
     // so it needs to be tracked even if NDS is powered off.
+    if (NDSCartSlot.HasNCard() && (NumFrames < 12 || NumFrames % 60 == 0) &&
+        std::getenv("MELONDS_NCARD_TRACE"))
+        std::fprintf(stderr, "NCard: frame %u ARM9=%08x ARM7=%08x sync=%04x/%04x handoff=%08x\n",
+                     NumFrames, ARM9.R[15], ARM7.R[15], IPCSync9, IPCSync7, ARM9Read32(0x027ffe60));
+    if (GBACartSlot.WriterActive() && NDSCartSlot.HasNCard()) GBACartSlot.WriterFrame();
     NumFrames++;
     if (LagFrameFlag)
         NumLagFrames++;

@@ -40,6 +40,7 @@ namespace melonDS::NDSCart
 {
 
 class NDSCartSlot;
+class NCard;
 
 /// Arguments used to create and populate an NDS cart of unknown type.
 /// Different carts take different subsets of these arguments,
@@ -68,6 +69,10 @@ class NDSCartSlot
 public:
     explicit NDSCartSlot(melonDS::NDS& nds, u32 num, std::unique_ptr<CartCommon>&& rom = nullptr) noexcept;
     ~NDSCartSlot() noexcept;
+    bool NCardState(Savestate* file);
+    void AdvanceNCard(u64 now) noexcept;
+    bool NCardHandoff() const noexcept;
+    bool HasNCard() const noexcept { return bool(NCardDevice); }
     void Reset() noexcept;
     void DoSavestate(Savestate* file) noexcept;
 
@@ -208,6 +213,11 @@ private:
         bool ROMDataLate = false;
 
         bool SPISelected = false;
+        // Each CPU has an independent Slot-1 transfer FIFO.
+        bool NCardTransfer = false;
+        u32 NCardSPIPos = 0;
+        std::array<u8,8> NCardCommand {};
+        std::array<u8,0x4000> NCardData {};
 
     } Interfaces[2] {Interface(*this, 0), Interface(*this, 1)};
 
@@ -215,6 +225,8 @@ private:
     u8 PowerState = 0;
     bool CartActive = false;
     std::unique_ptr<CartCommon> Cart = nullptr;
+    std::unique_ptr<NCard> NCardDevice;
+
 
     std::array<u32, 0x412> Key1_KeyBuf {};
 

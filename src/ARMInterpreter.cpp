@@ -264,8 +264,41 @@ void A_MRC(ARM* cpu)
 
 
 
+// Opt-in FreeBIOS compatibility for the N-Card boot lab. FreeBIOS's
+// shared SWI 0 routine clears ARM7 stack space even on ARM9. A guest
+// loader may have moved DTCM, making that access fault on ARM9.
+static bool NCardSoftReset(ARM* cpu)
+{
+    if (cpu->Num || !cpu->NDS.NDSCartSlot.HasNCard() ||
+        !std::getenv("MELONDS_NCARD_BOOT") || cpu->NDS.IsLoadedARM9BIOSKnownNative())
+        return false;
+    const u32 target = cpu->NDS.ARM9Read32(0x027ffe24);
+    const bool waiting = cpu->R[15] == 0x027ffe0c;
+    if (target != 0x02320020)
+    {
+        // Older safe mode runs SWI 0 in shared RAM until ARM7 replaces
+        // the entry vector. Follow the guest's vector, including its wait.
+        if (!cpu->NDS.NDSCartSlot.NCardHandoff() || std::getenv("MELONDS_NCARD_STRICT") ||
+            cpu->NDS.ARM9Read32(0x027ffe04) != 0xef000000 ||
+            (target != 0x027ffe04 && !(waiting && target == 0x023fee00)))
+            return false;
+        if (!waiting)
+            cpu->NDS.ARM9.CP15Write(0x100, 0x52078);
+    }
+    if (std::getenv("MELONDS_NCARD_TRACE") && !(waiting && target == 0x027ffe04))
+        std::fprintf(stderr, "NCard: ARM9 soft reset to %08x\n", target);
+    u32 old = cpu->CPSR;
+    cpu->CPSR = 0x5f;
+    cpu->UpdateMode(old, cpu->CPSR);
+    for (unsigned i=0; i<13; ++i) cpu->R[i]=0;
+    cpu->R[14]=0;
+    cpu->JumpTo(target);
+    return true;
+}
+
 void A_SVC(ARM* cpu)
 {
+    if (!(cpu->CurInstr & 0xff0000) && NCardSoftReset(cpu)) return;
     u32 oldcpsr = cpu->CPSR;
     cpu->CPSR &= ~0xBF;
     cpu->CPSR |= 0x93;
@@ -278,6 +311,7 @@ void A_SVC(ARM* cpu)
 
 void T_SVC(ARM* cpu)
 {
+    if (!(cpu->CurInstr & 0xff) && NCardSoftReset(cpu)) return;
     u32 oldcpsr = cpu->CPSR;
     cpu->CPSR &= ~0xBF;
     cpu->CPSR |= 0x93;

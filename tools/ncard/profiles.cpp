@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Synthetic unprogrammed test pages. No ROM or dump required.
+#include "bus.h"
+#include <algorithm>
+#include <cstdlib>
+
+static void check(const char* path, unsigned id, unsigned ticks)
+{
+    Bus bus{NCard::Open(path, id)};
+    assert(bus.dev);
+    Byte read[] = {0xd1, 0x61, 0x30, 0, 0, 0, 0, 0};
+    Byte poll[8] = {0xc2};
+    for (unsigned control : {0xa7000000u, 0xaf000000u})
+    {
+        bus.dev->Reset();
+        bus.raw(0);
+        bus.select(1);
+        bus.dev->StartTimed(read, bus.buf, 4, 500, control);
+        if (ticks)
+        {
+            bus.dev->StartTimed(poll, bus.buf, 4, 500 + ticks - 1, control);
+            assert(bus.buf[0] == 0);
+        }
+        bus.dev->StartTimed(poll, bus.buf, 4, 500 + ticks, control);
+        assert(bus.buf[0] == 128);
+    }
+}
+static void spread(const char *path)
+{
+    setenv("MELONDS_NCARD_TIMING","600:900:1200/1500:1800:2100,0,0",1);
+    Bus bus{NCard::Open(path,0x2555d5ec)};
+    assert(bus.dev);
+    Byte read[8]={0xd1,0x61,0x30}, poll[8]={0xc2};
+    for(unsigned cycle=0;cycle<2;++cycle) {
+        bus.dev->Reset();
+        unsigned buckets[2][3]={};
+        for(unsigned i=0;i<101;++i) {
+            for(unsigned slow=0;slow<2;++slow) {
+                unsigned control=0xa7000000 | (slow<<27);
+                unsigned start=(i*2+slow)*3000;
+                bus.raw(0);
+                bus.select(1);
+                bus.dev->StartTimed(read,bus.buf,4,start,control);
+                unsigned tick=600+900*slow;
+                while(tick<=1200+900*slow){
+                    bus.dev->StartTimed(poll,bus.buf,4,start+tick,control);
+                    if(bus.buf[0]==128)break;
+                    ++tick;
+                }
+                assert(tick<=1200+900*slow);
+                if(i==0) assert(tick==900+900*slow);
+                if(tick==600+900*slow)++buckets[slow][0];
+                if(tick<=900+900*slow)++buckets[slow][1];
+                if(tick==1200+900*slow)++buckets[slow][2];
+            }
+        }
+        for(auto& b:buckets) assert(b[0]==11 && b[1]==51 && b[2]==11);
+    }
+    for(auto bad:{"9:8:10,1,1","100/0,5:9,1","1/2,3,4:5:6:7","1/,3,4","1,2,3x"}) {
+        setenv("MELONDS_NCARD_TIMING",bad,1);
+        assert(!NCard::Open(path,0x2555d5ec));
+    }
+    unsetenv("MELONDS_NCARD_TIMING");
+    puts("PASS independent fast/slow timing bands, percentiles, repeatable reset and malformed settings");
+}
+
+static void writes(const char* path, unsigned id, bool calibrated)
+{
+    Bus bus{NCard::Open(path, id)};
+    assert(bus.dev);
+    const unsigned row=0x400000/2048;
+    for (bool erase : {false, true}) {
+        unsigned delays[101];
+        for (unsigned i=0;i<101;++i) {
+            unsigned t=i*60000+(erase?7000000:0);
+            if (erase) {
+                bus.raw(0x60);
+                bus.cmd(0xd1,0x53,row);
+            } else {
+                bus.raw(0x80);
+                bus.select(row+i);
+            }
+            Byte confirm[8]={0xd1,0x61,Byte(erase?0xd0:0x10)}, poll[8]={0xc2};
+            bus.dev->StartTimed(confirm,bus.buf,4,t,0xa7000000);
+            unsigned dt=0;
+            for (;;) {
+                bus.dev->StartTimed(poll,bus.buf,4,t+dt,0xa7000000);
+                if(bus.buf[0]==0x80) break;
+                assert(++dt<=41000 && bus.buf[0]==0);
+            }
+            delays[i]=dt;
+        }
+        std::sort(delays,delays+101);
+        if(!calibrated) assert(delays[100]==0);
+        else if(erase) assert(delays[10]==5466 && delays[50]==40616 && delays[90]==40618);
+        else assert(delays[10]==6090 && delays[50]==14202 && delays[90]==40098);
+    }
+    assert(bus.dev->Programs==101 && bus.dev->Erases==101 && !bus.dev->EarlyCommands);
+}
+int main(int argc, char** argv)
+{
+    assert(argc == 3);
+    spread(argv[1]);
+    // Query all 101 positions on each clock, then check the quantiles.
+    Bus measured{NCard::Open(argv[1],0x2555d5ec)};
+    assert(measured.dev);
+    for (unsigned slow=0; slow<=1; ++slow) {
+        unsigned values[101];
+        for(unsigned i=0;i<101;i++) {
+            unsigned t=3000*i+slow*400000, ctrl=0xa7000000|(slow<<27);
+            measured.raw(0); measured.select(1);
+            Byte op[8]={0xd1,0x61,0x30}, poll[8]={0xc2};
+            measured.dev->StartTimed(op,measured.buf,4,t,ctrl);
+            unsigned dt=0;
+            do {
+                assert(++dt<2000);
+                measured.dev->StartTimed(poll,measured.buf,4,t+dt,ctrl);
+            } while(!measured.buf[0]);
+            values[i]=dt;
+        }
+        std::sort(values,values+101);
+        assert(values[10]==(slow?517:578) && values[50]==(slow?1101:994) &&
+               values[90]==(slow?1539:1514));
+    }
+    writes(argv[1],0x2555d5ec,true);
+    writes(argv[1],0xa555d5ec,false);
+    puts("PASS Suite 10 program and erase percentiles, chip isolation and busy polling");
+    check(argv[1], 0xa555d5ec, 0);
+    check(argv[2], 0x2514d3ec, 2011);
+    setenv("MELONDS_NCARD_TIMING", "off", 1);
+    check(argv[1], 0x2555d5ec, 0);
+    writes(argv[1],0x2555d5ec,false);
+    setenv("MELONDS_NCARD_TIMING", "950,0,0", 1);
+    check(argv[1], 0x2555d5ec, 950);
+    puts("PASS 2555D5EC read threshold on both clocks, chip isolation, Sunny Flash and overrides");
+}

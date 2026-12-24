@@ -1,3 +1,13 @@
+# Melon DS N-card DEV-EMU
+
+This development fork of [melonDS](https://github.com/melonDS-emu/melonDS) runs N-Card software against a virtual Slot-1 cartridge. The default branch, **N-Card**, contains the emulator and lab tools. The **master** branch tracks upstream without local changes.
+
+Start with the [N-Card build and test guide](tools/ncard/README.md). The [checkpoint and USB guide](tools/ncard/LAB12.md) describes independent restore branches, flash wear tests and the simulated D12 and D14 controllers. See the [boot model](tools/ncard/boot/README.md) and [timing measurements](tools/ncard/TIMING.md) for the limits of the hardware model.
+
+Use disposable virtual images. Keep your original NAND dumps and saves separate. Bring your own XuluMenu and XuluDisk builds. The source tree excludes private captures, games and generated lab images.
+
+---
+
 <p align="center"><img src="https://raw.githubusercontent.com/melonDS-emu/melonDS/master/res/icon/melon_128x128.png"></p>
 <h2 align="center"><b>melonDS</b></h2>
 <p align="center">

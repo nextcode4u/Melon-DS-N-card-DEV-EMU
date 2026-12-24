@@ -635,6 +635,17 @@ void ARMv5::CP15Write(u32 id, u32 val)
 
 
     case 0x910:
+        // Legacy N-Card safe mode relocates DTCM during the secondary
+        // handoff but leaves its old 16 KiB protection region behind.
+        // Move just that descriptor with DTCM in the compatibility model.
+        if (val == 0x0080000a && DTCMBase == 0x0b000000 &&
+            PU_Region[4] == 0x0b00001b && NDS.NDSCartSlot.NCardHandoff() &&
+            !NDS.IsLoadedARM9BIOSKnownNative() && !std::getenv("MELONDS_NCARD_STRICT"))
+        {
+            if (std::getenv("MELONDS_NCARD_TRACE"))
+                std::fprintf(stderr, "NCard: legacy DTCM relocation at %08x\n", R[15]);
+            CP15Write(0x640, 0x0080001b);
+        }
         DTCMSetting = val & 0xFFFFF03E;
         UpdateDTCMSetting();
         return;

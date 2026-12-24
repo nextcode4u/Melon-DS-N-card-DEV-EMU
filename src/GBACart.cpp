@@ -17,6 +17,9 @@
 */
 
 #include <assert.h>
+#include <cstdlib>
+#include <deque>
+#include <vector>
 #include <stdio.h>
 #include <string.h>
 #include "NDS.h"
@@ -794,12 +797,29 @@ u8 CartGuitarGrip::SRAMRead(u32 addr)
         | (Platform::Addon_KeyDown(Platform::KeyGuitarGripBlue, UserData) ? 0x08 : 0));
 }
 
+#include "NCardWriter.inc"
+
+GBACartSlot::~GBACartSlot() noexcept = default;
+bool GBACartSlot::WriterPassed() const noexcept
+{
+    return WriterActive() && Writer->Passed();
+}
+
+void GBACartSlot::WriterFrame()
+{
+    if (Writer && Writer->Tick()) NDS.SetIRQ(0, IRQ_GBASlot);
+}
+
 GBACartSlot::GBACartSlot(melonDS::NDS& nds, std::unique_ptr<CartCommon>&& cart) noexcept : NDS(nds), Cart(std::move(cart))
 {
 }
 
 void GBACartSlot::Reset() noexcept
 {
+    Writer.reset();
+    const char* opt=std::getenv("MELONDS_NCARD_USB");
+    if (opt && (!strcmp(opt,"d12") || !strcmp(opt,"d14")))
+        Writer=std::make_unique<NCardWriter>(!strcmp(opt,"d12"));
     if (Cart) Cart->Reset();
 }
 
@@ -993,6 +1013,7 @@ int GBACartSlot::SetInput(int num, bool pressed) noexcept
 u16 GBACartSlot::ROMRead(u32 addr) const noexcept
 {
     if (Cart) return Cart->ROMRead(addr);
+    if (Writer && NDS.NDSCartSlot.HasNCard()) return Writer->Read(addr);
 
     return ((addr >> 1) & 0xFFFF) | OpenBusDecay;
 }
@@ -1000,6 +1021,7 @@ u16 GBACartSlot::ROMRead(u32 addr) const noexcept
 void GBACartSlot::ROMWrite(u32 addr, u16 val) noexcept
 {
     if (Cart) Cart->ROMWrite(addr, val);
+    else if (Writer && NDS.NDSCartSlot.HasNCard()) Writer->Write(addr,val);
 }
 
 u8 GBACartSlot::SRAMRead(u32 addr) noexcept

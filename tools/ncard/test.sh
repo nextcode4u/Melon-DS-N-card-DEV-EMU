@@ -1,0 +1,16 @@
+#!/bin/bash
+set -eu
+cd "$(dirname "$0")"
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/test" test.cpp ../../src/NCard.cpp
+for p in 64 128; do
+    MIB=128 PAGES=$p CLUSTER=$((p/2)) ./create.sh "$tmp/cart$p"
+    id=$((p==128?0x2514f1ec:0x1514f1ec))
+    "$tmp/test" "$tmp/cart$p/nand.bin" "$id" "$tmp/changes$p"
+done
+# Use sparse files to test the actual capacity checks without filling a disk.
+truncate -s $((1048576*2112)) "$tmp/large.bin"
+truncate -s $((524288*2112)) "$tmp/sunny.bin"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/profiles" profiles.cpp ../../src/NCard.cpp
+"$tmp/profiles" "$tmp/large.bin" "$tmp/sunny.bin"

@@ -22,6 +22,7 @@
 #include "NDS.h"
 #include "DSi.h"
 #include "NDSCart.h"
+#include "NCard.h"
 #include "CRC32.h"
 #include "Platform.h"
 #include "ROMList.h"
@@ -214,6 +215,7 @@ NDSCartSlot::~NDSCartSlot() noexcept
 
 void NDSCartSlot::Reset() noexcept
 {
+    if (NCardDevice) NCardDevice->Reset();
     SetLogicalNum(Num);
 
     // on DS, the cart interface is always powered on
@@ -505,6 +507,7 @@ std::unique_ptr<CartCommon> ParseROM(std::unique_ptr<u8[]>&& romdata, u32 romlen
 
 void NDSCartSlot::SetCart(std::unique_ptr<CartCommon>&& cart) noexcept
 {
+    NCardDevice.reset();
     if (Cart)
         EjectCart();
 
@@ -573,11 +576,15 @@ void NDSCartSlot::SetupDirectBoot(const std::string& romname) noexcept
     UpdateCartState();
 
     if (Cart)
+    {
         Cart->SetupDirectBoot(romname, NDS);
+        if (Num == 0 && !NCardDevice) NCardDevice = NCard::FromEnv();
+    }
 }
 
 std::unique_ptr<CartCommon> NDSCartSlot::EjectCart() noexcept
 {
+    NCardDevice.reset();
     if (!Cart) return nullptr;
 
     // ejecting the cart triggers the gamecard IRQ
@@ -590,6 +597,47 @@ std::unique_ptr<CartCommon> NDSCartSlot::EjectCart() noexcept
     UpdateCartState();
 
     return oldcart;
+}
+
+bool NDSCartSlot::NCardState(Savestate* file)
+{
+    if (!NCardDevice || !Cart || file->Error) return false;
+    file->Section("NCRD");
+    u32 checksum = Cart->Checksum(), saved = checksum;
+    file->Var32(&saved);
+    std::vector<u8> state;
+    if (file->Saving) state = NCardDevice->Snapshot();
+    u32 size = state.size();
+    file->Var32(&size);
+
+    if (file->Error || saved != checksum || !size || size > NCard::MaxState)
+        return false;
+    if (!file->Saving)
+    {
+        if (file->Length() > file->BufferLength() || size > file->BufferLength() - file->Length())
+            return false;
+        state.resize(size);
+    }
+    file->VarArray(state.data(), size);
+    if (file->Error) return false;
+    if (!file->Saving)
+    {
+        auto restored = NCardDevice->Restore(state);
+        if (!restored) return false;
+        NCardDevice = std::move(restored);
+
+    }
+    return true;
+}
+
+void NDSCartSlot::AdvanceNCard(u64 now) noexcept
+{
+    if (NCardDevice) NCardDevice->Advance(now);
+}
+
+bool NDSCartSlot::NCardHandoff() const noexcept
+{
+    return NCardDevice && NCardDevice->InHandoff() && std::getenv("MELONDS_NCARD_BOOT");
 }
 
 void NDSCartSlot::SetCPUSelect(u32 sel)
@@ -696,6 +744,8 @@ NDSCartSlot::Interface::~Interface()
 
 void NDSCartSlot::Interface::Reset()
 {
+    NCardTransfer = false;
+    NCardSPIPos = 0;
     SPICnt = 0;
     SPIData = 0;
 
@@ -737,6 +787,13 @@ void NDSCartSlot::Interface::DoSavestate(Savestate* file)
     file->Var32(&ROMDataPosCart);
     file->Var32(&ROMDataCount);
     file->VarBool(&ROMDataLate);
+    if (Parent.NCardDevice)
+    {
+        file->VarBool(&NCardTransfer);
+        file->Var32(&NCardSPIPos);
+        file->VarArray(NCardCommand.data(), NCardCommand.size());
+        file->VarArray(NCardData.data(), NCardData.size());
+    }
 
     file->VarBool(&SPISelected);
 }
@@ -794,8 +851,18 @@ void NDSCartSlot::Interface::WriteROMCnt(u32 val, u32 mask)
            ROMCommand[4], ROMCommand[5], ROMCommand[6], ROMCommand[7],
            datasize);*/
 
+    NCardTransfer = false;
     if (Parent.CartActive && Parent.CPUSelect == Num)
-        Parent.Cart->ROMCommandStart(Parent, ROMCommand);
+    {
+        if (Parent.NCardDevice)
+        {
+            memcpy(NCardCommand.data(), ROMCommand, 8);
+            memset(NCardData.data(), 0xff, datasize);
+            NCardTransfer = Parent.NCardDevice->StartTimed(NCardCommand.data(), NCardData.data(),
+                datasize, Parent.NDS.GetSysClockCycles(0), ROMCnt) >= 0;
+        }
+        if (!NCardTransfer) Parent.Cart->ROMCommandStart(Parent, ROMCommand);
+    }
 
     // reset the FIFO
     ROMDataPosCPU = 0;
@@ -854,7 +921,12 @@ void NDSCartSlot::Interface::ROMReceiveData(u32 param)
     if (Parent.CartActive)
     {
         if (Parent.CPUSelect == Num)
-            data = Parent.Cart->ROMCommandReceive();
+        {
+            if (NCardTransfer && Parent.NCardDevice && ROMTransferPos <= NCardData.size()-4)
+                memcpy(&data, NCardData.data()+ROMTransferPos, 4);
+            else
+                data = Parent.Cart->ROMCommandReceive();
+        }
         else
             data = 0xFFFFFFFF;
     }
@@ -909,7 +981,10 @@ void NDSCartSlot::Interface::ROMSendData(u32 param)
     if (Parent.CartActive && Parent.CPUSelect == Num)
     {
         u32 data = ROMData[ROMDataPosCart];
-        Parent.Cart->ROMCommandTransmit(data);
+        if (NCardTransfer && Parent.NCardDevice && ROMTransferPos <= NCardData.size()-4)
+            memcpy(NCardData.data()+ROMTransferPos, &data, 4);
+        else
+            Parent.Cart->ROMCommandTransmit(data);
     }
 
     ROMDataPosCart ^= 1;
@@ -944,6 +1019,7 @@ void NDSCartSlot::Interface::ROMEndTransfer(u32 param)
 {
     ROMCnt &= ~(1<<31);
 
+    const u32 length = ROMTransferLen;
     ROMTransferPos = 0;
     ROMTransferLen = 0;
 
@@ -951,7 +1027,13 @@ void NDSCartSlot::Interface::ROMEndTransfer(u32 param)
         Parent.NDS.SetIRQ(Num, Parent.TransferIRQ);
 
     if (Parent.CartActive && Parent.CPUSelect == Num)
-        Parent.Cart->ROMCommandFinish();
+    {
+        if (NCardTransfer && Parent.NCardDevice && length <= NCardData.size())
+            Parent.NCardDevice->Finish(NCardCommand.data(), NCardData.data(), length);
+        else
+            Parent.Cart->ROMCommandFinish();
+    }
+    NCardTransfer = false;
 }
 
 void NDSCartSlot::Interface::RaiseDRQ()
@@ -1105,13 +1187,17 @@ void NDSCartSlot::Interface::WriteSPIData(u8 val)
     {
         if (Parent.CPUSelect == Num)
         {
-            if (!SPISelected)
-                Parent.Cart->SPISelect();
-
-            SPIData = Parent.Cart->SPITransmitReceive(val);
-
-            if (!hold)
-                Parent.Cart->SPIRelease();
+            if (Parent.NCardDevice)
+            {
+                if (!SPISelected) NCardSPIPos = 0;
+                SPIData = Parent.NCardDevice->SPI(val, NCardSPIPos++, !hold);
+            }
+            else
+            {
+                if (!SPISelected) Parent.Cart->SPISelect();
+                SPIData = Parent.Cart->SPITransmitReceive(val);
+                if (!hold) Parent.Cart->SPIRelease();
+            }
         }
         else
             SPIData = 0xFF;

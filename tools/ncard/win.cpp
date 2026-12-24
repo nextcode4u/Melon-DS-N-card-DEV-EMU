@@ -1,0 +1,313 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Standalone Windows DS test window. No host devices or filesystem passthrough.
+#include "NDS.h"
+#include "NCard.h"
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <fstream>
+#include <thread>
+#include <mutex>
+#include <chrono>
+#include <cstdio>
+#include <cstdarg>
+#include <filesystem>
+#include <atomic>
+#include <vector>
+
+static std::atomic<bool> running{true};
+namespace melonDS::Platform
+{
+void SignalStop(StopReason, void *) { running = false; }
+void Log(LogLevel l, const char *fmt, ...)
+{
+    if (l < Warn)
+        return;
+    va_list a;
+    va_start(a, fmt);
+    vfprintf(stderr, fmt, a);
+    va_end(a);
+}
+struct Thread
+{
+    std::thread t;
+};
+Thread *Thread_Create(std::function<void()> f) { return new Thread{std::thread(f)}; }
+void Thread_Wait(Thread *t)
+{
+    if (t->t.joinable())
+        t->t.join();
+}
+void Thread_Free(Thread *t)
+{
+    Thread_Wait(t);
+    delete t;
+}
+struct Mutex
+{
+    std::mutex m;
+};
+Mutex *Mutex_Create() { return new Mutex; }
+void Mutex_Free(Mutex *m) { delete m; }
+void Mutex_Lock(Mutex *m) { m->m.lock(); }
+void Mutex_Unlock(Mutex *m) { m->m.unlock(); }
+bool Mutex_TryLock(Mutex *m) { return m->m.try_lock(); }
+struct Semaphore
+{
+    HANDLE s;
+};
+Semaphore *Semaphore_Create() { return new Semaphore{CreateSemaphoreA(nullptr, 0, LONG_MAX, nullptr)}; }
+void Semaphore_Free(Semaphore *s)
+{
+    CloseHandle(s->s);
+    delete s;
+}
+void Semaphore_Wait(Semaphore *s) { WaitForSingleObject(s->s, INFINITE); }
+bool Semaphore_TryWait(Semaphore *s, int ms) { return WaitForSingleObject(s->s, ms) == WAIT_OBJECT_0; }
+void Semaphore_Reset(Semaphore *s)
+{
+    while (Semaphore_TryWait(s, 0))
+    {
+    }
+}
+void Semaphore_Post(Semaphore *s, int n) { ReleaseSemaphore(s->s, n, nullptr); }
+void Sleep(u64 u) { std::this_thread::sleep_for(std::chrono::microseconds(u)); }
+u64 GetUSCount()
+{
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+               std::chrono::steady_clock::now().time_since_epoch())
+        .count();
+}
+u64 GetMSCount() { return GetUSCount() / 1000; }
+std::string GetLocalFilePath(const std::string &filename) { return {}; }
+FileHandle *OpenFile(const std::string &path, FileMode mode) { return {}; }
+FileHandle *OpenLocalFile(const std::string &path, FileMode mode) { return {}; }
+bool FileExists(const std::string &name) { return {}; }
+bool LocalFileExists(const std::string &name) { return {}; }
+bool CheckFileWritable(const std::string &filepath) { return {}; }
+bool CheckLocalFileWritable(const std::string &filepath) { return {}; }
+bool CloseFile(FileHandle *file) { return {}; }
+bool IsEndOfFile(FileHandle *file) { return {}; }
+bool FileReadLine(char *str, int count, FileHandle *file) { return {}; }
+u64 FilePosition(FileHandle *file) { return {}; }
+bool FileSeek(FileHandle *file, s64 offset, FileSeekOrigin origin) { return {}; }
+void FileRewind(FileHandle *file) {}
+u64 FileRead(void *data, u64 size, u64 count, FileHandle *file) { return {}; }
+bool FileFlush(FileHandle *file) { return {}; }
+u64 FileWrite(const void *data, u64 size, u64 count, FileHandle *file) { return {}; }
+u64 FileWriteFormatted(FileHandle *file, const char *fmt, ...) { return {}; }
+u64 FileLength(FileHandle *file) { return {}; }
+void WriteNDSSave(const u8 *savedata, u32 savelen, u32 writeoffset, u32 writelen, void *userdata) {}
+void WriteGBASave(const u8 *savedata, u32 savelen, u32 writeoffset, u32 writelen, void *userdata) {}
+void WriteFirmware(const Firmware &firmware, u32 writeoffset, u32 writelen, void *userdata) {}
+void WriteDateTime(int year, int month, int day, int hour, int minute, int second, void *userdata) {}
+void MP_Begin(void *userdata) {}
+void MP_End(void *userdata) {}
+int MP_SendPacket(u8 *data, int len, u64 timestamp, void *userdata) { return {}; }
+int MP_RecvPacket(u8 *data, u64 *timestamp, void *userdata) { return {}; }
+int MP_SendCmd(u8 *data, int len, u64 timestamp, void *userdata) { return {}; }
+int MP_SendReply(u8 *data, int len, u64 timestamp, u16 aid, void *userdata) { return {}; }
+int MP_SendAck(u8 *data, int len, u64 timestamp, void *userdata) { return {}; }
+int MP_RecvHostPacket(u8 *data, u64 *timestamp, void *userdata) { return {}; }
+u16 MP_RecvReplies(u8 *data, u64 timestamp, u16 aidmask, void *userdata) { return {}; }
+int Net_SendPacket(u8 *data, int len, void *userdata) { return {}; }
+int Net_RecvPacket(u8 *data, void *userdata) { return {}; }
+void Camera_Start(int num, void *userdata) {}
+void Camera_Stop(int num, void *userdata) {}
+void Camera_CaptureFrame(int num, u32 *frame, int width, int height, bool yuv, void *userdata) {}
+void Mic_Start(void *userdata) {}
+void Mic_Stop(void *userdata) {}
+int Mic_ReadInput(s16 *data, int maxlength, void *userdata) { return {}; }
+AACDecoder *AAC_Init() { return {}; }
+void AAC_DeInit(AACDecoder *dec) {}
+bool AAC_Configure(AACDecoder *dec, int frequency, int channels) { return {}; }
+bool AAC_DecodeFrame(AACDecoder *dec, const void *input, int inputlen, void *output, int outputlen)
+{
+    return {};
+}
+bool Addon_KeyDown(KeyType type, void *userdata) { return {}; }
+void Addon_RumbleStart(u32 len, void *userdata) {}
+void Addon_RumbleStop(void *userdata) {}
+float Addon_MotionQuery(MotionQueryType type, void *userdata) { return {}; }
+DynamicLibrary *DynamicLibrary_Load(const char *lib) { return {}; }
+void DynamicLibrary_Unload(DynamicLibrary *lib) {}
+void *DynamicLibrary_LoadFunction(DynamicLibrary *lib, const char *name) { return {}; }
+} // namespace melonDS::Platform
+static LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l)
+{
+    if (m == WM_CLOSE)
+    {
+        running = false;
+        return 0;
+    }
+    return DefWindowProcA(h, m, w, l);
+}
+int main(int argc, char **argv)
+{
+    if (argc < 3 || argc > 4)
+    {
+        puts("Usage: NCard.exe IMAGE_DIRECTORY LAUNCHER [frames]");
+        return 2;
+    }
+    namespace fs = std::filesystem;
+    fs::path dir = argv[1];
+    std::string id;
+    std::ifstream(dir / "id.txt") >> id;
+    _putenv_s("MELONDS_NCARD", (dir / "nand.bin").string().c_str());
+    auto overlay = dir / "changes.ncs";
+    const char* branch = std::getenv("MELONDS_NCARD_FORK");
+    if (branch && *branch)
+    {
+        if (std::strspn(branch,"0123456789") != std::strlen(branch)) return 2;
+        overlay += std::string(".fork-") + branch;
+        if (!fs::is_regular_file(overlay)) return 2;
+    }
+    const char* test = std::getenv("MELONDS_NCARD_USB_TEST");
+    const char* board = std::getenv("MELONDS_NCARD_USB");
+    bool simulated = board && (!std::strcmp(board,"d12") || !std::strcmp(board,"d14"))
+                      && test && std::strcmp(test,"1")==0;
+    _putenv_s("MELONDS_NCARD_STATE", simulated ? "" : overlay.string().c_str());
+    _putenv_s("MELONDS_NCARD_ID", id.c_str());
+    std::vector<unsigned char> rom;
+    if (std::string(argv[2]) == "@installed")
+    {
+        if (simulated) return 2; // no firmware in the volatile base
+        auto dev = melonDS::NDSCart::NCard::FromEnv();
+        if (!dev)
+            return 4;
+        // Synthetic uDisk secondary table. Read the installed DS payload
+        // over Slot-1 before giving it to melonDS direct boot.
+        unsigned char footer[8], scratch[512]{};
+        if (!dev->Read(0x5fff8, footer, 8) || memcmp(footer, "\x03\0\0\0gao", 8))
+        {
+            puts("No complete secondary map");
+            return 5;
+        }
+        for (unsigned char op : {7, 8, 9})
+        {
+            unsigned char cmd[8] = {0xc1, op, (unsigned char)(op == 8 ? 4 : 0)};
+            dev->Start(cmd, scratch, 4);
+        }
+        unsigned size = 512;
+        for (unsigned off = 0; off < size; off += 512)
+        {
+            unsigned char c[8] = {0xb7, 0, (unsigned char)(off >> 16), (unsigned char)(off >> 8), 0};
+            if (dev->Start(c, scratch, 512) != 0 || dev->Unknown)
+                return 5;
+            if (off == 0)
+            {
+                memcpy(&size, scratch + 0x80, 4);
+                if (size < 512 || size > 6 * 131072)
+                    return 5;
+                rom.resize(size);
+            }
+            memcpy(rom.data() + off, scratch, std::min(512u, size - off));
+        }
+    }
+    else
+    {
+        std::ifstream app(argv[2], std::ios::binary | std::ios::ate);
+        if (id.empty() || !app || app.tellg() < 512 || app.tellg() > 0x2000000)
+        {
+            puts("Invalid image directory or launcher");
+            return 2;
+        }
+        rom.resize(app.tellg());
+        app.seekg(0);
+        if (!app.read((char *)rom.data(), rom.size()))
+            return 2;
+    }
+    auto nds = std::make_unique<melonDS::NDS>();
+    auto cart = melonDS::NDSCart::ParseROM(rom.data(), rom.size());
+    if (!cart)
+        return 3;
+    nds->SetNDSCart(std::move(cart));
+    nds->Reset();
+    nds->SetupDirectBoot("launcher.nds");
+    if (!nds->NDSCartSlot.HasNCard())
+        return 4;
+    nds->Start();
+    WNDCLASSA wc{};
+    wc.lpfnWndProc = windowProc;
+    wc.hInstance = GetModuleHandle(nullptr);
+    wc.lpszClassName = "NCard";
+    wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    RegisterClassA(&wc);
+    DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
+    RECT rect{0, 0, 512, 768};
+    AdjustWindowRect(&rect, style, false);
+    HWND h = CreateWindowA("NCard", "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
+                           CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr,
+                           nullptr, wc.hInstance, nullptr);
+    if (!h)
+        return 5;
+    BITMAPINFO bi{};
+    bi.bmiHeader = {sizeof(BITMAPINFOHEADER), 256, -192, 1, 32, BI_RGB};
+    auto down = [&](int k) { return GetForegroundWindow() == h && (GetAsyncKeyState(k) & 0x8000); };
+    int keys[] = {'A', 'B', 'S', 'T', VK_RIGHT, VK_LEFT, VK_UP, VK_DOWN, 'R', 'L', 'X', 'Y'};
+    std::unique_ptr<melonDS::Savestate> checkpoint;
+    bool wasSave = false, wasRestore = false;
+    unsigned limit = argc == 4 ? std::stoul(argv[3]) : 0;
+    for (unsigned i = 0; running && (!limit || i < limit); ++i)
+    {
+        auto start = std::chrono::steady_clock::now();
+        MSG msg;
+        while (PeekMessage(&msg, nullptr, 0, 0, PM_REMOVE))
+        {
+            TranslateMessage(&msg);
+            DispatchMessage(&msg);
+        }
+        const bool saveKey = down(VK_F5), loadKey = down(VK_F8);
+        if (saveKey && !wasSave && !loadKey)
+        {
+            auto slot = std::make_unique<melonDS::Savestate>();
+            if (nds->DoSavestate(slot.get()) && !slot->Error)
+            {
+                checkpoint = std::move(slot);
+                SetWindowTextA(h, "N-Card lab | Checkpoint saved (F8 to load)");
+            }
+            else SetWindowTextA(h, "N-Card lab | Checkpoint failed");
+        }
+        if (loadKey && !wasRestore && !saveKey && checkpoint)
+        {
+            melonDS::Savestate restore(checkpoint->Buffer(), checkpoint->Length(), false);
+            if (!nds->DoSavestate(&restore) || restore.Error)
+            {
+                std::fprintf(stderr, "Checkpoint load failed. Stopping session.\n");
+                return 7;
+            }
+            SetWindowTextA(h, "N-Card lab | Restored to a new overlay (see console)");
+        }
+        wasSave = saveKey;
+        wasRestore = loadKey;
+        unsigned mask = 0xfff;
+        for (int j = 0; j < 12; j++)
+            if (down(keys[j]))
+                mask ^= 1u << j;
+        nds->SetKeyMask(mask);
+        POINT pt;
+        GetCursorPos(&pt);
+        ScreenToClient(h, &pt);
+        if (down(VK_LBUTTON) && pt.x >= 0 && pt.x < 512 && pt.y >= 384 && pt.y < 768)
+            nds->TouchScreen(pt.x / 2, pt.y / 2 - 192);
+        else
+            nds->ReleaseScreen();
+        nds->RunFrame();
+        if (simulated && i >= 600) break;
+        void* frames[2]{};
+        if (!nds->GPU.GetFramebuffers(&frames[0], &frames[1])) continue;
+        HDC dc = GetDC(h);
+        for (int screen = 0; screen < 2; screen++)
+        {
+            auto pixels = frames[screen];
+            StretchDIBits(dc, 0, screen * 384, 512, 384, 0, 0, 256, 192, pixels, &bi, DIB_RGB_COLORS,
+                          SRCCOPY);
+        }
+        ReleaseDC(h, dc);
+        if (!limit)
+            std::this_thread::sleep_until(start + std::chrono::microseconds(16715));
+    }
+    DestroyWindow(h);
+    if (simulated)
+        return nds->GBACartSlot.WriterPassed() ? 0 : 8;
+    return limit && !running ? 6 : 0;
+}

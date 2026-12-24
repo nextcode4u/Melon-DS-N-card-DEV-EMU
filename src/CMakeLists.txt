@@ -44,6 +44,7 @@ add_library(core STATIC
     Mic.cpp
     NDS.cpp
     NDSCart.cpp
+    NCard.cpp
     Platform.h
     ROMList.h
     ROMList.cpp

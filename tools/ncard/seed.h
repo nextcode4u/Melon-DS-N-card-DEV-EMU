@@ -1,0 +1,116 @@
+// Seed a fresh synthetic FAT16 volume without external filesystem tools.
+#include <ctype.h>
+static unsigned word16(const unsigned char *p) { return p[0] + 256 * p[1]; }
+static void entry(unsigned char *e, const char *name, unsigned attributes, unsigned start, unsigned size)
+{
+    memcpy(e, name, 11);
+    e[11] = attributes;
+    e[26] = start;
+    e[27] = start >> 8;
+    for (unsigned i = 0; i < 4; i++)
+        e[28 + i] = size >> (8 * i);
+}
+static bool seed(FILE *out, unsigned count, int files, char **paths)
+{
+    unsigned char boot[512], dir[16384] = {0}, buf[32768];
+    const char *stock = getenv("NC_BANKS");
+    rewind(out);
+    if (fread(boot, 1, 512, out) != 512 || boot[13] != 64 || boot[16] != 2 || word16(boot + 17) != 512)
+        return false;
+    unsigned reserved = word16(boot + 14), len = word16(boot + 22), root = reserved + len * 2,
+             first = root + 32;
+    unsigned max = (count - first) / 64 + 2, next = 2;
+    if (files <= 0 || files >= 511 || max < 4087 || max >= 65527 || max > len * 256)
+        return false;
+    uint16_t *links = calloc(len, 512);
+    if (!links)
+        return false;
+    links[0] = 0xfff8;
+    links[1] = 0xffff;
+    entry(dir, (const char *)boot + 43, 8, 0, 0);
+    unsigned char sys[512] = {0};
+    if (stock)
+    {
+        entry(dir + 32 * (files + 1), "DSYSTEM    ", 16, 2, 0);
+        entry(sys, ".          ", 16, 2, 0);
+        entry(sys + 32, "..         ", 16, 0, 0);
+        entry(sys + 96, "SAVETYPESDB", 32, 3, 16);
+        unsigned char db[512] = {1, 0xab, 0xef, 0xfe, 0, 0, 0x40, 0, 2, 0xab, 0xef, 0xfe, 0, 0, 0x44, 0};
+        links[2] = links[3] = 0xffff;
+        next = 4;
+        if (!write_sectors(out, first + 64, 1, db))
+            goto fail;
+    }
+    for (int n = stock ? -1 : 0; n < files; n++)
+    {
+        const char *path = n < 0 ? stock : paths[n];
+        const char *name = n < 0 ? "XMENU.BAK" : n ? path : "XMENU.DAT";
+        unsigned char *e = n < 0 ? sys + 64 : dir + 32 * (n + 1);
+        for (const char *c = name; *c; c++)
+            if (*c == '/' || *c == '\\')
+                name = c + 1;
+        char shortname[11];
+        memset(shortname, ' ', 11);
+        const char *dot = strchr(name, '.');
+        if (!dot || dot == name || dot - name > 8 || strlen(dot + 1) > 3 || !dot[1])
+            goto badname;
+        for (const char *c = name; *c; c++)
+        {
+            if (c == dot)
+                continue;
+            if (!isalnum((unsigned char)*c) && *c != '_' && *c != '-')
+                goto badname;
+            shortname[c < dot ? c - name : 7 + (c - dot)] = toupper((unsigned char)*c);
+        }
+        for (int j = 0; j < n; j++)
+            if (!memcmp(shortname, dir + 32 * (j + 1), 11))
+                goto badname;
+        FILE *in = fopen(path, "rb");
+        if (!in)
+        {
+            perror(path);
+            goto fail;
+        }
+        long length = fseek(in, 0, SEEK_END) ? -1 : ftell(in);
+        rewind(in);
+        if (length < 0 || (!length && memcmp(shortname + 8, "4MB", 3)) ||
+            (unsigned long)length > (max - next) * 32768u)
+        {
+            fprintf(stderr, "Empty, unreadable or too large for the virtual filesystem: %s\n", path);
+            fclose(in);
+            goto fail;
+        }
+        entry(e, shortname, 32, length ? next : 0, length);
+        if (fseek(out, first * 512L + (next - 2) * 32768L, SEEK_SET))
+        {
+            fclose(in);
+            goto fail;
+        }
+        while (length > 0)
+        {
+            size_t take = length > 32768 ? 32768 : length;
+            if (fread(buf, 1, take, in) != take || fwrite(buf, 1, take, out) != take)
+            {
+                fclose(in);
+                goto fail;
+            }
+            length -= take;
+            links[next] = length ? next + 1 : 0xffff;
+            ++next;
+        }
+        fclose(in);
+        continue;
+    badname:
+        fprintf(stderr, "Use unique DOS 8.3 names. Invalid or duplicate: %s\n", path);
+        goto fail;
+    }
+    bool ok = (!stock || write_sectors(out, first, 1, sys)) &&
+              write_sectors(out, reserved, len, (unsigned char *)links) &&
+              write_sectors(out, reserved + len, len, (unsigned char *)links) &&
+              write_sectors(out, root, 32, dir);
+    free(links);
+    return ok;
+fail:
+    free(links);
+    return false;
+}

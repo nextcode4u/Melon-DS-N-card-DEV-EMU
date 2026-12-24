@@ -299,11 +299,15 @@ enum
     Input_GuitarGripBlue,
 };
 
+class NCardWriter;
 class GBACartSlot
 {
 public:
     GBACartSlot(melonDS::NDS& nds, std::unique_ptr<CartCommon>&& cart = nullptr) noexcept;
-    ~GBACartSlot() noexcept = default;
+    ~GBACartSlot() noexcept;
+    void WriterFrame();
+    bool WriterPassed() const noexcept;
+    bool WriterActive() const noexcept { return Writer != nullptr && !Cart; }
     void Reset() noexcept;
     void DoSavestate(Savestate* file) noexcept;
 
@@ -363,6 +367,7 @@ public:
 private:
     melonDS::NDS& NDS;
     std::unique_ptr<CartCommon> Cart = nullptr;
+    std::unique_ptr<NCardWriter> Writer;
     u16 OpenBusDecay = 0;
 };
 
