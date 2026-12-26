@@ -1,4 +1,6 @@
-# N-Card Lab 12 for Windows x64
+# N-Card Lab 13 for Windows x64
+
+See [Lab 13](LAB13.md) for FaultLab.exe and full NAND import.
 
 F5 saves an in-memory checkpoint. F8 restores into a separate overlay.
 After the first setup, Test-USB.cmd runs both simulated writers. See LAB12.md

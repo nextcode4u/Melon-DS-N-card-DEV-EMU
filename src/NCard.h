@@ -39,6 +39,7 @@ public:
     bool Read(uint32_t addr,Byte* out,unsigned n);
     uint64_t Commands=0, Programs=0, Erases=0, Mapped=0, SaveWrites=0, Unknown=0;
 private:
+    friend struct FaultScenario; // Offline fault utility, never part of guest commands.
     enum class Mode { Idle, Id, Read, Data, Column, Program, Erase, Status };
     enum class Setup { Idle, Probe, Mode, Board };
     Setup setup=Setup::Idle;

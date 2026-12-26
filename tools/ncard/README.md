@@ -1,6 +1,6 @@
 # N-Card development kit for melonDS 1.1
 
-**Lab 12** adds [checkpoint, wear and USB tests](LAB12.md) alongside [timing and FAT checks](TIMING.md) and includes [bank recovery testing](banks/README.md) and [guest boot and archive replay](boot/README.md). Start there for the new power-on path. The original direct-launch tools remain available.
+**Lab 13** adds [capture import, battery and flash faults, and release checks](LAB13.md). Lab 12 added [checkpoint, wear and USB tests](LAB12.md) alongside [timing and FAT checks](TIMING.md) and includes [bank recovery testing](banks/README.md) and [guest boot and archive replay](boot/README.md). Start there for the new power-on path. The original direct-launch tools remain available.
 
 Lab 12 began on melonDS b86390e and was ported to the per-CPU cartridge interfaces in upstream 068ef390. Recreate checkpoints after changing emulator versions.
 The guest runs its own menu, DLDI, FAT code and save writeback. The emulator supplies

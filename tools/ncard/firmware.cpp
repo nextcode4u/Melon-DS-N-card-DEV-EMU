@@ -10,12 +10,34 @@ extern "C"
 #include "format/updater.h"
 }
 constexpr unsigned chunk = UDISK_ALLOCATION_BYTES;
+#ifdef NCARD_CUT_TEST
+struct PowerLoss
+{
+};
+static unsigned ordinal, stopAt;
+static void cut(Bus &b, Byte op)
+{
+    Byte c[8] = {0xd1, 0x61, op};
+    b.dev->StartTimed(c, b.buf, 4, 0, 0xa7000000);
+    b.dev->Reset();
+    throw PowerLoss{};
+}
+#endif
+
 static void program(void *ctx, uint32_t addr, const Byte *data, bool erase)
 {
     auto &b = *static_cast<Bus *>(ctx);
     unsigned row = addr / 2048;
     if (erase)
     {
+#ifdef NCARD_CUT_TEST
+        if (++ordinal == stopAt)
+        {
+            b.raw(0x60);
+            b.cmd(0xd1, 0x53, row);
+            cut(b, 0xd0);
+        }
+#endif
         b.erase(row);
         b.raw(0x70);
         b.data(4);
@@ -47,6 +69,10 @@ static void program(void *ctx, uint32_t addr, const Byte *data, bool erase)
             memcpy(&word, spare + i, 4);
             b.cmd(0xd1, 0x44, word);
         }
+#ifdef NCARD_CUT_TEST
+        if (++ordinal == stopAt)
+            cut(b, 0x10);
+#endif
         b.raw(0x10);
         b.raw(0x70);
         b.data(4);
@@ -71,6 +97,7 @@ static uint32_t sum(void *ctx, uint32_t addr)
     }
     return sum;
 }
+#ifndef NCARD_CUT_TEST
 int main(int argc, char **argv)
 {
     if (argc != 6)
@@ -134,3 +161,5 @@ int main(int argc, char **argv)
         return output_error(argv[5]);
     puts("PASS firmware allocation, cold secondary map and B7 payload verification");
 }
+
+#endif

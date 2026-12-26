@@ -16,6 +16,7 @@ done
 "$cxx" -std=c++17 -O2 -static -s tools/ncard/firmware.cpp src/NCard.cpp "$out/updater.o" "$out/payload.o" -o "$out/InstallLab.exe"
 x86_64-w64-mingw32-gcc-posix -std=c11 -O2 -static -s -Itools/ncard/format tools/ncard/image.c tools/ncard/format/{runtime,payload}.c -o "$out/MakeCart.exe"
 
+"$cxx" -std=c++17 -O2 -static -s tools/ncard/scenario.cpp src/NCard.cpp -o "$out/FaultLab.exe"
 tools/ncard/boot/build.sh
 cp tools/ncard/boot/BootLab.nds "$out/"
 sed 's/$/\r/' tools/ncard/Run-NCard.cmd > "$out/Run-NCard.cmd"

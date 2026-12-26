@@ -8,7 +8,10 @@ import subprocess
 import tempfile
 import time
 import zipfile
-from profile import read_zip
+from captures import captures, geometry
+import struct
+from itertools import groupby
+import shutil
 
 here = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
@@ -25,6 +28,10 @@ env = dict(os.environ, MIB='256', PAGES='128', CLUSTER='32', NC_MENU=str(args.me
 for key in ('NC_INFO', 'NC_BANK_WINDOW', 'NC_BLOCK0', 'NC_MAIN', 'NC_SPARE', 'NC_REMAP', 'NC_BANKS', 'VOLATILE',
             'MELONDS_NCARD_FAIL_PROGRAM', 'MELONDS_NCARD_FAIL_ERASE', 'MELONDS_NCARD_STRICT'):
     env.pop(key, None)
+for key in ('MELONDS_NCARD_USB','MELONDS_NCARD_USB_TEST','MELONDS_NCARD_FORK',
+            'MELONDS_NCARD_CUT_PERCENT','MELONDS_NCARD_WEAR_LIMIT','MELONDS_NCARD_TIMING'):
+    env.pop(key, None)
+env['VOLATILE']='1'
 if args.strict:
     env['MELONDS_NCARD_STRICT'] = '1'
 
@@ -42,7 +49,7 @@ def capture(cart, name, launcher):
         try:
             deadline = time.monotonic() + 60
             while time.monotonic() < deadline and proc.poll() is None:
-                if 'NCard: frame 180 ' in log.read_text(errors='replace'):
+                if 'NCard: frame 240 ' in log.read_text(errors='replace'):
                     break
                 time.sleep(.12)
             run('import', '-window', 'root', png)
@@ -59,43 +66,80 @@ def compare(a, b):
     return int(float(diff.stderr.split()[0]))
 
 
+def populate(cart, build, pages):
+    # Only the just-generated, verified installer journal is materialized.
+    # The private captures are read-only. Each guest discards its changes.
+    run(here/'firmware.sh', cart, args.disk, build)
+    if (build/'readback.nds').read_bytes() != args.disk.read_bytes():
+        raise RuntimeError('Firmware verification failed')
+    with (cart/'nand.bin').open('r+b') as f, (build/'test.ncs').open('rb') as log:
+        if log.read(16)[:4]!=b'NCD1':
+            raise ValueError('Unexpected generated overlay')
+        while hdr:=log.read(12):
+            row,n,_=struct.unpack('<III',hdr)
+            if not 128<=row<640 or n not in (0,2112) or (not n and row%pages):
+                raise ValueError('Unexpected installer write')
+            block=log.read(n) if n else b'\xff'*(2112*pages)
+            if n and len(block)!=n:
+                raise ValueError('Short installer write')
+            f.seek(row*2112)
+            f.write(block)
+        f.seek(128*2112)
+        return f.read(512*2112)
+
+
 with tempfile.TemporaryDirectory() as work, (args.output/'results.csv').open('w') as report:
-    root = Path(work)
-    cart = root/'cart'
-    run(here/'create.sh', cart, args.disk)
-    run(here/'firmware.sh', cart, args.disk, root/'build')
-    baseline, screenshot = capture(cart, 'baseline', args.disk)
-    if 'NCard: frame 180 ' not in baseline or baseline.count('c1 10cf0000') < 2:
-        raise RuntimeError('Direct launch did not reach the browser')
-    writer = csv.writer(report)
-    writer.writerow(['sample', 'primary', 'setup', 'handoff', 'secondary selected',
-                     'legacy reset', 'different pixels', 'result'])
-    failed = passed = skipped = 0
+    root=Path(work)
+    writer=csv.writer(report)
+    writer.writerow(['sample','source','id','MiB','pages','primary','secondary selected',
+                     'legacy reset','different pixels','result'])
+    failed=passed=0
+    cases=[]
     for path in archives:
         try:
-            raw = read_zip(path, 128)
-        except (ValueError, KeyError, zipfile.BadZipFile) as error:
-            writer.writerow([path.stem, '', '', '', '', '', '', 'skipped: ' + str(error)])
-            skipped += 1
-            continue
-        with (cart/'nand.bin').open('r+b') as f:
-            f.write(raw)
-        (cart/'changes.ncs').unlink(missing_ok=True)
-        (root/'verify.nds').unlink(missing_ok=True)
-        run(root/'build/install', cart/'nand.bin', '0x2514daec', cart/'changes.ncs', args.disk, root/'verify.nds')
-        text, png = capture(cart, 'cart-' + path.stem, '@power')
-        delta = compare(screenshot, png)
-        # Allow clock text and the blinking cursor, but also require both
-        # guest browser setup sequences and primary map selection.
-        ok = (text.count('c1 10cf0000') >= 2 and 'NCard: frame 180 ' in text and
-              'active map 00008000' in text and delta <= 1000)
-        passed += int(ok)
-        failed += int(not ok)
-        def word(addr):
-            return hex(int.from_bytes(raw[addr:addr+4], 'little'))
-        writer.writerow([path.stem, word(16*2112), word(1032), word(2112+2048+52),
-                         'c1 08040000' in text, 'legacy DTCM' in text, delta, 'pass' if ok else 'incomplete'])
-        report.flush()
-        print(path.stem, ok, delta, flush=True)
-    print(f'{passed} passed, {failed} incomplete, {skipped} skipped')
+            cases.extend(captures(path))
+        except (ValueError,KeyError,zipfile.BadZipFile) as error:
+            writer.writerow([path.stem]+['']*8+['invalid input: '+str(error)])
+            failed+=1
+    disk=args.disk.read_bytes()
+    key=lambda c:geometry(c.chip)
+    for (mib,pages), group in groupby(sorted(cases,key=key),key):
+        cart=root/'cart'
+        env.update(MIB=str(mib),PAGES=str(pages))
+        run(here/'create.sh',cart,args.disk)
+        firmware=populate(cart,root/f'build-{mib}-{pages}',pages)
+        baseline, screen=capture(cart,f'baseline-{mib}-{pages}',args.disk)
+        if 'NCard: frame 240 ' not in baseline or baseline.count('c1 10cf0000')<2:
+            raise RuntimeError('Direct launch did not reach browser')
+        for case in group:
+            chip=f'0x{case.chip:08x}'
+            (cart/'id.txt').write_text(chip+'\n')
+            def address(i):
+                return struct.unpack_from('<I',case.raw,16*2112+i*4)[0]
+            with (cart/'nand.bin').open('r+b') as f:
+                f.write(case.raw)
+                f.seek(128*2112)
+                f.write(firmware)
+                if case.source=='stripped':
+                    # These captures contain only a direct map. Place an
+                    # explicitly supplied test SRL at its recorded targets.
+                    for pos in range(0,len(disk),2048):
+                        addr=address(pos//16384)
+                        if addr!=0x40000+(pos//16384)*16384:
+                            raise ValueError('Unexpected stripped map')
+                        f.seek((addr+pos%16384)//2048*2112)
+                        f.write(disk[pos:pos+2048].ljust(2048,b'\xff')+b'\xff'*64)
+            text,png=capture(cart,'cart-'+case.name,'@power')
+            delta=compare(screen,png)
+            ok=(text.count('c1 10cf0000')>=2 and 'NCard: frame 240 ' in text and
+                'active map 00008000' in text and delta<=1000 and
+                f'attached ID {case.chip:08x}' in text and 'early NAND' not in text)
+            passed+=int(ok)
+            failed+=int(not ok)
+            writer.writerow([case.name,case.source,chip,mib,pages,hex(address(0)),
+                             'c1 08040000' in text,'legacy DTCM' in text,delta,'pass' if ok else 'incomplete'])
+            report.flush()
+            print(case.name,ok,delta,flush=True)
+        shutil.rmtree(cart)
+    print(f'{passed} passed, {failed} failed or incomplete')
     raise SystemExit(int(bool(failed or not passed)))

@@ -1,4 +1,4 @@
-# N-Card Lab 5 boot tests
+# N-Card Lab 13 boot tests
 
 BootLab.nds is a purpose-built emulator guest. Do not install it on a cart.
 The emulator starts the guest using melonDS direct boot. The guest drives
@@ -73,19 +73,24 @@ xvfb-run -a -s '-screen 0 680x620x24' python3 tools/ncard/boot/matrix.py \
   path/to/zip-directory xmenu.dat XuluDisk.nds results
 ```
 
-The runner requires a new output folder. It uses a 256 MiB, 128-page
-synthetic device, loads one 256 KiB main and 8 KiB spare pair from each
-ZIP, resets the overlay and boots each in a fresh process. The result
-requires a primary map selection, two browser setup sequences, frame 180
-and no more than 1000 different pixels compared with a direct-boot
-baseline in the same virtual display. The tolerance covers clock text
-and small UI differences. ImageMagick compare is required. Add --strict
-for comparison with the legacy adjustments disabled. A failure exits
-nonzero after the report is written. Logs and screenshots can identify
-private files. The temporary image is discarded.
+The runner groups archives by recorded capacity and erase geometry.
+It validates each NRIOB01 pair or reference manifest, then builds a
+synthetic filesystem and verifies a fresh XuluDisk install for each
+geometry. Each profile supplies its own block zero and chip ID.
+If a basic pair lacks a manifest, the runner marks its assumed ID
+explicitly. The private input archives remain read-only. Guest writes
+are volatile. A direct XuluDisk launch provides a baseline per geometry.
 
-All 22 paired profiles in the local run reached the browser, including
-Sunny Flash. In the three-profile strict control all three older profiles
-stalled. One separate multi-image ZIP had no single matching backup
-pair and was skipped. This tests boot compatibility on a synthetic volume,
-not the safety of any physical installation or all features of a cart.
+For the seven banner-stripped 64-page samples with a shared spare and
+documented chip IDs, the original target payload is missing. The runner
+uses the supplied XuluDisk image at their sequential primary-map targets
+and reports them separately as stripped. This checks the route and map,
+not the original wrapped firmware, banners or games.
+
+The boot gate requires the expected ID, primary map, two browser setup
+sequences, frame 240, no early NAND command and a screenshot within
+1000 pixels of the matching baseline. ImageMagick compare is required.
+The tolerance allows clock text and small UI differences. Add --strict
+to disable the two legacy handoff adjustments. An error or incomplete
+case yields a nonzero result. The temporary image is discarded. Logs,
+filenames and screenshots may identify personal files.
