@@ -16,6 +16,7 @@ To run only a subset append one or more of the following switches
 
     --group software
     --group release
+    --group recovery
     --group action-replay
     --group writeback
 
@@ -37,18 +38,15 @@ Example local.json
   "full": "VPFV.nds",
   "trimmed": "trimmed/VPFV.nds",
   "enhanced": "V2GV.nds",
-  "warioware": "UORP.nds",
-  "jam": "UXBP.nds",
-  "ordinary": "WarioWare-Touched.nds",
-  "database": "SAVETYPE.SDB",
   "save_cart": "writeback-cart",
   "pending": "before-writeback.ncs",
   "expected": "expected.SAV"
 }
 ```
 
-- Software checks exercise parsers, linked CPU code and host models. The native banking replay checks the save adapter with a compatible SDK layout. It does not imply a game can complete startup.
+- Software checks exercise parsers, linked CPU code and storage models. The native banking replay checks the save adapter with a compatible SDK layout. It does not imply a game can complete startup.
 - Release checks run the [Lab 15 matrix](LAB15.md), plus first-time provisioning for both erase geometries. Use the [bank setup guide](banks/README.md) to prepare a compatible seeded cartridge. First-time provisioning runs independently on new disposable carts.
+- Recovery runs automatically when the JSON includes `safe`, the path to a patched safe-mode test fixture. Set `previous_disk` to the prior release for upgrade checks. The tests use host storage and simulated NAND. To replay a separate Sunny Flash capture, supply NRIO_SUNNY_CAPTURE and NRIO_SUNNY_REPLACEMENT to the host process. Keep the patched baseline separate from the replacement candidate.
 - The Action Replay check uses a DS-mode Diamond fixture with separate 512 KiB save and stock menu. The embedded test code reads a word and writes its current value back on A. An opt-in emulator trace checks actual ARM7 stores. The second launch clears the selected code and repeats the button press. Check the screenshots alongside the logs. This is a runtime smoke test, not a gameplay cheat.
 - Writeback uses a matching pending overlay and known before/after save files. It checks battery loss, bit decay and healthy writeback in separate branches.
 

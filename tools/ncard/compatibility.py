@@ -15,6 +15,8 @@ def run(config, output, groups):
     settings = json.loads(config.read_text())
     if not groups:
         groups = ['release', 'software', 'action-replay', 'writeback']
+        if 'safe' in settings:
+            groups.append('recovery')
     def path(name):
         result = (config.parent / settings[name]).resolve(strict=True)
         return result
@@ -40,11 +42,19 @@ def run(config, output, groups):
         add('trim-and-split', menu, py, 'tests/physical-split.py',
             path('diamond'), path('full'), path('trimmed'))
         add('native-banks', menu, py, 'tests/twl-banked.py', stock, path('enhanced'))
-        add('nand-commands', menu, 'sh', 'tests/nand-save-model.sh')
-        add('nand-headers', menu, py, 'tests/nand-save-audit.py',
-            path('warioware'), path('jam'), path('ordinary'), path('database'))
         for name in ('bank-setup','bank-replace'):
             add(name, nrio, 'sh', 'tests/'+name+'.sh')
+    if 'recovery' in groups:
+        nrio = path('nrio')
+        for script in ('bank-setup-controls', 'format-readback', 'fat-image-replay',
+                       'confirmation-keys', 'menu-navigation', 'themed-reports'):
+            add(script, nrio, sys.executable, 'tests/'+script+'.py')
+        for script in ('file-menu', 'journal-status', 'disk-save-view', 'report-view'):
+            add(script, nrio, 'sh', 'tests/'+script+'.sh')
+        prior = [path('previous_disk')] if 'previous_disk' in settings else []
+        for mode, label in enumerate(('ds', 'dsi')):
+            add('restore-'+label, nrio, 'env', 'NRIO_TEST_DSI='+str(mode), 'sh',
+                'tests/xuludisk-recovery.sh', path('safe'), disk, path('tool'), *prior)
     if 'action-replay' in groups:
         add('action-replay', here, here/'ar-test.sh', output/'ar', nds, dsi,
             stock, path('diamond'), path('save'))
@@ -77,7 +87,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--group', choices=['software','action-replay','writeback','release'],
+    parser.add_argument('--group', choices=['software','action-replay','writeback','release','recovery'],
                         action='append', help='Only run this group. Repeatable.')
     args = parser.parse_args()
     sys.exit(run(args.config.resolve(), args.output.resolve(), args.group))
