@@ -4,7 +4,7 @@ The Windows kit contains development builds of XuluMenu and the virtual N-Card e
 
 ## Action Replay in DS mode
 
-On a DS retail game, put a plain-text .cht file next to the game using the same base name, or supply an unpacked DSYSTEM/usrcheat.dat. Open Game Info with X, then Y. Press A to toggle a selection and Start to save it. Select followed by Start clears the selection. Start with copies of known saves. Native DSi and homebrew launches do not use the AR engine.
+On a DS retail game, put a plain-text .cht file next to the game using the same base name, or supply an unpacked DSYSTEM/usrcheat.dat. Open Game Info with X, then Y. Press A to toggle a selection and Start to save it. Select followed by Start clears the selection. Start with copies of known saves. Newer development builds also support separate .dsi.cht lists for compatible SDK5 4 Mbit games. Homebrew has no AR engine.
 
 ## Linux automation
 
@@ -54,4 +54,4 @@ Example local.json
 
 MELONDS_NCARD_KEYS accepts a comma-separated list of decimal frame numbers and hexadecimal DS button masks. For example, 360:080,420:001 presses Down then A. Each press lasts six emulated frames. Replay requires a virtual N-Card. MELONDS_NCARD_AR_TRACE enables the Diamond test probe for stores at 02000FF0 originating within the AR engine. Both options are off by default.
 
-Windows command scripts use the regular guest workflow. The automated suite runs under Linux. Hardware SD writes, live retail NAND saves, full DSi system boot and native DSi cheats are outside these checks.
+Windows command scripts use the regular guest workflow. The automated suite runs under Linux. Hardware SD writes, live retail NAND saves, full DSi system boot and native DSi gameplay are outside these checks.

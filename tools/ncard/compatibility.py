@@ -39,6 +39,7 @@ def run(config, output, groups):
         add('parser', menu, 'sh', 'tests/cheats.sh', path('diamond'))
         for name in ('cheat-stage','cheat-boot','cheat-runtime','rom-map-audit'):
             add(name, menu, py, 'tests/'+name+'.py')
+        add('native-cheat-runtime', menu, py, 'tests/cheat-runtime.py', '--dsi')
         add('trim-and-split', menu, py, 'tests/physical-split.py',
             path('diamond'), path('full'), path('trimmed'))
         add('native-banks', menu, py, 'tests/twl-banked.py', stock, path('enhanced'))

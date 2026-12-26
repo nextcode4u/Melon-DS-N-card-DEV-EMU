@@ -2727,9 +2727,11 @@ void NDS::ARM7Write16(u32 addr, u16 val)
 void NDS::ARM7Write32(u32 addr, u32 val)
 {
     // Observe the opt-in XuluMenu VBlank test without changing guest RAM.
-    if (addr == 0x02000ff0 && ARM7.R[15] - 0x023fb000u < 0x800 &&
+    if (addr == 0x02000ff0 &&
+        (ARM7.R[15] - 0x023fb000u < 0x800 || ARM7.R[15] - 0x02fd6000u < 0x800) &&
         NDSCartSlot.HasNCard() && std::getenv("MELONDS_NCARD_AR_TRACE"))
-        std::fprintf(stderr, "NCard AR: frame=%u keys=%04x unchanged=%d\n", NumFrames,
+        std::fprintf(stderr, "NCard AR: frame=%u mode=%s keys=%04x unchanged=%d\n",
+                     NumFrames, ARM7.R[15] >= 0x02fd6000 ? "DSi" : "DS",
                      KeyInput & 0x3ffu, ARM7Read32(addr) == val);
     addr &= ~0x3;
 
