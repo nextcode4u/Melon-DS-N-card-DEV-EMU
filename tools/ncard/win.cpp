@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Standalone Windows DS test window. No host devices or filesystem passthrough.
 #include "NDS.h"
+#include "DSi.h"
+#include "Args.h"
+#include "FreeBIOS.h"
 #include "NCard.h"
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -78,24 +81,51 @@ u64 GetUSCount()
         .count();
 }
 u64 GetMSCount() { return GetUSCount() / 1000; }
-std::string GetLocalFilePath(const std::string &filename) { return {}; }
-FileHandle *OpenFile(const std::string &path, FileMode mode) { return {}; }
-FileHandle *OpenLocalFile(const std::string &path, FileMode mode) { return {}; }
-bool FileExists(const std::string &name) { return {}; }
-bool LocalFileExists(const std::string &name) { return {}; }
-bool CheckFileWritable(const std::string &filepath) { return {}; }
-bool CheckLocalFileWritable(const std::string &filepath) { return {}; }
-bool CloseFile(FileHandle *file) { return {}; }
-bool IsEndOfFile(FileHandle *file) { return {}; }
-bool FileReadLine(char *str, int count, FileHandle *file) { return {}; }
-u64 FilePosition(FileHandle *file) { return {}; }
-bool FileSeek(FileHandle *file, s64 offset, FileSeekOrigin origin) { return {}; }
-void FileRewind(FileHandle *file) {}
-u64 FileRead(void *data, u64 size, u64 count, FileHandle *file) { return {}; }
-bool FileFlush(FileHandle *file) { return {}; }
-u64 FileWrite(const void *data, u64 size, u64 count, FileHandle *file) { return {}; }
-u64 FileWriteFormatted(FileHandle *file, const char *fmt, ...) { return {}; }
-u64 FileLength(FileHandle *file) { return {}; }
+// Only the private virtual SD and its FATStorage index are accessible.
+static std::string sdImage;
+struct FileHandle { FILE* fp; };
+static bool allowed(const std::string& p) {
+    return !sdImage.empty() && (p == sdImage || p == sdImage + ".idx");
+}
+std::string GetLocalFilePath(const std::string& name) { return allowed(name) ? name : ""; }
+FileHandle* OpenFile(const std::string& path, FileMode mode) {
+    if (!allowed(path)) return nullptr;
+    const bool writing = mode & FileMode::Write;
+    const bool keep = mode & FileMode::Preserve;
+    const bool create = !(mode & FileMode::NoCreate);
+    FILE* fp = std::fopen(path.c_str(), !writing ? "rb" : keep ? "r+b" : "w+b");
+    if (!fp && writing && keep && create && errno==ENOENT)
+        fp = std::fopen(path.c_str(), "w+b");
+    return fp ? new FileHandle{fp} : nullptr;
+}
+FileHandle* OpenLocalFile(const std::string& path, FileMode mode) { return OpenFile(path,mode); }
+bool FileExists(const std::string& name) { return allowed(name) && std::filesystem::is_regular_file(name); }
+bool LocalFileExists(const std::string& name) { return FileExists(name); }
+bool CheckFileWritable(const std::string& name) { return allowed(name); }
+bool CheckLocalFileWritable(const std::string& name) { return allowed(name); }
+bool CloseFile(FileHandle* f) { bool ok=std::fclose(f->fp)==0; delete f; return ok; }
+bool IsEndOfFile(FileHandle* f) { return std::feof(f->fp)!=0; }
+bool FileReadLine(char* s,int n,FileHandle* f) { return std::fgets(s,n,f->fp)!=nullptr; }
+u64 FilePosition(FileHandle* f) { return _ftelli64(f->fp); }
+bool FileSeek(FileHandle* f,s64 pos,FileSeekOrigin origin) {
+    return !_fseeki64(f->fp,pos,origin==FileSeekOrigin::Start ? SEEK_SET :
+                       origin==FileSeekOrigin::Current ? SEEK_CUR : SEEK_END);
+}
+void FileRewind(FileHandle* f) { std::rewind(f->fp); }
+u64 FileRead(void* data,u64 size,u64 n,FileHandle* f) { return std::fread(data,size,n,f->fp); }
+bool FileFlush(FileHandle* f) { return !std::fflush(f->fp); }
+u64 FileWrite(const void* data,u64 size,u64 n,FileHandle* f) { return std::fwrite(data,size,n,f->fp); }
+u64 FileWriteFormatted(FileHandle* f,const char* fmt,...) {
+    va_list ap; va_start(ap,fmt); int count=std::vfprintf(f->fp,fmt,ap); va_end(ap);
+    return count<0 ? 0 : count;
+}
+u64 FileLength(FileHandle* f) {
+    auto original=FilePosition(f);
+    if(!FileSeek(f,0,FileSeekOrigin::End))return 0;
+    auto length=FilePosition(f);
+    FileSeek(f,original,FileSeekOrigin::Start);
+    return length;
+}
 void WriteNDSSave(const u8 *savedata, u32 savelen, u32 writeoffset, u32 writelen, void *userdata) {}
 void WriteGBASave(const u8 *savedata, u32 savelen, u32 writeoffset, u32 writelen, void *userdata) {}
 void WriteFirmware(const Firmware &firmware, u32 writeoffset, u32 writelen, void *userdata) {}
@@ -216,7 +246,22 @@ int main(int argc, char **argv)
         if (!app.read((char *)rom.data(), rom.size()))
             return 2;
     }
-    auto nds = std::make_unique<melonDS::NDS>();
+    const char* mode = std::getenv("MELONDS_NCARD_DSI");
+    const bool twl=mode && std::strcmp(mode,"1")==0;
+    std::unique_ptr<melonDS::NDS> nds;
+    if(twl) {
+        if(!((rom[0x12]&2)) || simulated) {
+            std::fprintf(stderr,"Choose a DSi-capable launcher for native DSi mode.\n");
+            return 2;
+        }
+        melonDS::DSiArgs args;
+        args.Firmware=melonDS::Firmware(1);
+        args.ARM9iBIOS=std::make_unique<melonDS::DSiBIOSImage>(melonDS::FreeBIOSGetTwlArm9());
+        args.ARM7iBIOS=std::make_unique<melonDS::DSiBIOSImage>(melonDS::FreeBIOSGetTwlArm7());
+        melonDS::Platform::sdImage=(dir/"dsi-lab.img").string();
+        args.DSiSDCard.emplace(melonDS::Platform::sdImage,256ULL<<20,false);
+        nds=std::make_unique<melonDS::DSi>(std::move(args));
+    } else nds=std::make_unique<melonDS::NDS>();
     auto cart = melonDS::NDSCart::ParseROM(rom.data(), rom.size());
     if (!cart)
         return 3;
@@ -235,7 +280,7 @@ int main(int argc, char **argv)
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT rect{0, 0, 512, 768};
     AdjustWindowRect(&rect, style, false);
-    HWND h = CreateWindowA("NCard", "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
+    HWND h = CreateWindowA("NCard", twl ? "melonDS | N-Card lab | DSi" : "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
                            CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr,
                            nullptr, wc.hInstance, nullptr);
     if (!h)
@@ -257,7 +302,8 @@ int main(int argc, char **argv)
             DispatchMessage(&msg);
         }
         const bool saveKey = down(VK_F5), loadKey = down(VK_F8);
-        if (saveKey && !wasSave && !loadKey)
+        if (twl && (saveKey || loadKey)) SetWindowTextA(h,"N-Card lab | DSi checkpoints disabled (external SD)");
+        if (!twl && saveKey && !wasSave && !loadKey)
         {
             auto slot = std::make_unique<melonDS::Savestate>();
             if (nds->DoSavestate(slot.get()) && !slot->Error)
@@ -267,7 +313,7 @@ int main(int argc, char **argv)
             }
             else SetWindowTextA(h, "N-Card lab | Checkpoint failed");
         }
-        if (loadKey && !wasRestore && !saveKey && checkpoint)
+        if (!twl && loadKey && !wasRestore && !saveKey && checkpoint)
         {
             melonDS::Savestate restore(checkpoint->Buffer(), checkpoint->Length(), false);
             if (!nds->DoSavestate(&restore) || restore.Error)

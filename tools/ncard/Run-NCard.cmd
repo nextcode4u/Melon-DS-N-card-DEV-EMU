@@ -47,6 +47,7 @@ if errorlevel 1 goto fail
 echo Cold>cart\boot.txt
 echo Complete>cart\ready.txt
 :launch
+if "%NC_SETUP_ONLY%"=="1" exit /b 0
 if not exist cart\boot.txt goto previous
 set MELONDS_NCARD_BOOT=1
 NCard.exe cart BootLab.nds

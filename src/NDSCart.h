@@ -226,6 +226,11 @@ private:
     bool CartActive = false;
     std::unique_ptr<CartCommon> Cart = nullptr;
     std::unique_ptr<NCard> NCardDevice;
+    // The TWL executable is loaded directly, then the gamecard bus
+    // exposes the separate Slot-1 device used by that executable.
+    class VirtualSlot;
+    std::unique_ptr<VirtualSlot> TWLCard;
+    CartCommon* BusCart() const;
 
 
     std::array<u32, 0x412> Key1_KeyBuf {};

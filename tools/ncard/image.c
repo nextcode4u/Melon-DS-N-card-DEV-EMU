@@ -6,6 +6,7 @@
 #ifdef NDEBUG
 #error Build the fixture generator with assertions enabled
 #endif
+#include "../../src/NCardHeader.h"
 static bool write_sectors(void *ctx, uint32_t pos, uint32_t count, const uint8_t *data)
 {
     return !fseek(ctx, (long)pos * 512, SEEK_SET) && fwrite(data, 512, count, ctx) == count;
@@ -99,13 +100,7 @@ int main(int argc, char **argv)
         memset(raw, 255, pages * RECORD);
         if (block == 0)
         {
-            uint8_t *h = raw + 1024;
-            memcpy(h, "DSGBA PA", 8);
-            h[8] = 0;
-            h[9] = 0;
-            h[10] = pages == 128 ? 0x83 : 0x43;
-            h[11] = 0x10;
-            memcpy(h + 12, "DSGB", 4);
+            ncard_lab_header(raw + 1024, pages);
             // Synthetic direct route for the lab installer's six 128 KiB
             // allocations. Stock profiles instead supply a private block 0.
             for (unsigned i = 0; i < 48; ++i)

@@ -1,5 +1,7 @@
 # Melon DS N-card DEV-EMU
 
+**Lab 14** adds [DSi homebrew direct boot with a virtual SD and N-Card](tools/ncard/DSI.md).
+
 This development fork of [melonDS](https://github.com/melonDS-emu/melonDS) runs N-Card software against a virtual Slot-1 cartridge. The default branch, **N-Card**, contains the emulator and lab tools. The **master** branch tracks upstream without local changes.
 
 The [Lab 13 guide](tools/ncard/LAB13.md) covers full NAND import, battery failure, bit errors and automated recovery checks.

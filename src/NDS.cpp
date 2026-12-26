@@ -633,6 +633,9 @@ bool NDS::DoSavestate(Savestate* file)
     file->Section("NDSG");
 
     u32 config = GetSavestateConfig();
+    // DSi SD storage is independent of the NAND checkpoint.
+    if (ConsoleType == 1 && NDSCartSlot.HasNCard() && static_cast<DSi*>(this)->GetSDCard())
+        return false;
     if (GBACartSlot.WriterActive() && NDSCartSlot.HasNCard())
         return false; // USB controller is external to the checkpoint.
     if (NDSCartSlot.HasNCard()) config |= (1u << 17); // NCRD section required

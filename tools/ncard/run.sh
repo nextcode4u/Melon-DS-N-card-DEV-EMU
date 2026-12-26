@@ -21,7 +21,9 @@ if [[ -n ${MELONDS_NCARD_FORK:-} ]]; then
     test -f "$MELONDS_NCARD_STATE" || exit 2
 fi
 if [[ ${VOLATILE:-0} == 1 ]]; then unset MELONDS_NCARD_STATE; fi
-export HOME="$cart/profile" XDG_CONFIG_HOME="$cart/profile" XDG_DATA_HOME="$cart/profile"
+profile="$cart/profile"
+if [[ ${MELONDS_NCARD_DSI:-0} == 1 ]]; then profile="$cart/profile-dsi"; fi
+export HOME="$profile" XDG_CONFIG_HOME="$profile" XDG_DATA_HOME="$profile"
 mkdir -p "$HOME/melonDS"
 # .dat and .dsi files need an .nds name in this frontend.
 cp "$app" "$HOME/launcher.nds"

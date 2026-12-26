@@ -23,6 +23,7 @@
 #include "DSi.h"
 #include "NDSCart.h"
 #include "NCard.h"
+#include "NCardHeader.h"
 #include "CRC32.h"
 #include "Platform.h"
 #include "ROMList.h"
@@ -199,6 +200,41 @@ void NDSCartSlot::Key2_Encrypt(const u8* data, u32 len) noexcept
 }
 
 
+class NDSCartSlot::VirtualSlot final : public CartCommon
+{
+public:
+    explicit VirtualSlot(std::unique_ptr<u8[]> rom)
+        : CartCommon(std::move(rom), 0x20000, 0xfc2, false, {}, Default, nullptr) {}
+    // Homebrew accesses the N-Card controller with a distinct probe.
+    // Leave ordinary startup traffic with melonDS; never interpret other
+    // payloads as raw NAND opcodes just because the first byte matches.
+    bool ControllerCommand(const u8* cmd, u32 length)
+    {
+        if (ResetState) return false;
+        if (length == 4 && (cmd[0] == 0x66 || cmd[0] == 0x86 ||
+            (cmd[0] == 0xd1 && cmd[1] == 0x61 && cmd[2] == 0x90)))
+            controller = true;
+        return controller;
+    }
+    void SetResetState(bool reset) override
+    {
+        if (reset) controller = false;
+        CartCommon::SetResetState(reset);
+    }
+    void DoSavestate(Savestate* file) override
+    {
+        CartCommon::DoSavestate(file);
+        file->VarBool(&controller);
+    }
+private:
+    bool controller = false;
+};
+
+CartCommon* NDSCartSlot::BusCart() const
+{
+    return TWLCard ? TWLCard.get() : Cart.get();
+}
+
 NDSCartSlot::NDSCartSlot(melonDS::NDS& nds, u32 num, std::unique_ptr<CartCommon>&& rom) noexcept
 : NDS(nds), Num(num)
 {
@@ -216,6 +252,7 @@ NDSCartSlot::~NDSCartSlot() noexcept
 void NDSCartSlot::Reset() noexcept
 {
     if (NCardDevice) NCardDevice->Reset();
+    TWLCard.reset();
     SetLogicalNum(Num);
 
     // on DS, the cart interface is always powered on
@@ -281,7 +318,7 @@ void NDSCartSlot::DoSavestate(Savestate* file) noexcept
     }
 
     if (Cart)
-        Cart->DoSavestate(file);
+        BusCart()->DoSavestate(file);
 
     if (!file->Saving)
     {
@@ -507,6 +544,7 @@ std::unique_ptr<CartCommon> ParseROM(std::unique_ptr<u8[]>&& romdata, u32 romlen
 
 void NDSCartSlot::SetCart(std::unique_ptr<CartCommon>&& cart) noexcept
 {
+    TWLCard.reset();
     NCardDevice.reset();
     if (Cart)
         EjectCart();
@@ -579,11 +617,38 @@ void NDSCartSlot::SetupDirectBoot(const std::string& romname) noexcept
     {
         Cart->SetupDirectBoot(romname, NDS);
         if (Num == 0 && !NCardDevice) NCardDevice = NCard::FromEnv();
+        if (NCardDevice && NDS.ConsoleType == 1 && Cart->GetHeader().IsDSi())
+        {
+            auto rom = std::make_unique<u8[]>(0x20000);
+            memset(rom.get(), 0xff, 0x20000);
+            u8 header[8]{};
+            NCardDevice->Start(header, rom.get(), 4096);
+            // Labs 1-13 wrote a 16-byte stub followed by erased bytes.
+            // Expand that exact placeholder only in the bus view, so the
+            // immutable image and all existing overlay fingerprints survive.
+            u8 stub[1024];
+            memset(stub, 0xff, sizeof(stub));
+            memcpy(stub, "DSGBA PA", 8);
+            stub[8] = stub[9] = 0;
+            stub[10] = rom[10];
+            stub[11] = 0x10;
+            memcpy(stub+12, "DSGB", 4);
+            if ((stub[10]==0x43 || stub[10]==0x83) && !memcmp(stub, rom.get(), sizeof(stub)))
+            {
+                ncard_lab_header(rom.get(), stub[10]==0x83 ? 128 : 64);
+                std::fprintf(stderr, "NCard: legacy synthetic header in memory only\n");
+            }
+            TWLCard = std::make_unique<VirtualSlot>(std::move(rom));
+            TWLCard->Reset();
+            UpdateCartState();
+            std::fprintf(stderr,"NCard: native DSi direct boot with independent Slot-1\n");
+        }
     }
 }
 
 std::unique_ptr<CartCommon> NDSCartSlot::EjectCart() noexcept
 {
+    TWLCard.reset();
     NCardDevice.reset();
     if (!Cart) return nullptr;
 
@@ -656,6 +721,15 @@ void NDSCartSlot::SetPowerState(u8 power)
     if (power == PowerState)
         return;
     PowerState = power;
+    if (TWLCard && power == 0)
+    {
+        NCardDevice->Reset();
+        for (auto& inter : Interfaces)
+        {
+            inter.NCardTransfer = false;
+            inter.NCardSPIPos = 0;
+        }
+    }
 
     if (PowerState == 0)
     {
@@ -706,7 +780,7 @@ void NDSCartSlot::UpdateCartState()
     if (!CartActive || !(Interfaces[CPUSelect].ROMCnt & (1<<29)))
         reset = true;
 
-    Cart->SetResetState(reset);
+    BusCart()->SetResetState(reset);
 }
 
 
@@ -854,14 +928,14 @@ void NDSCartSlot::Interface::WriteROMCnt(u32 val, u32 mask)
     NCardTransfer = false;
     if (Parent.CartActive && Parent.CPUSelect == Num)
     {
-        if (Parent.NCardDevice)
+        if (Parent.NCardDevice && (!Parent.TWLCard || Parent.TWLCard->ControllerCommand(ROMCommand, datasize)))
         {
             memcpy(NCardCommand.data(), ROMCommand, 8);
             memset(NCardData.data(), 0xff, datasize);
             NCardTransfer = Parent.NCardDevice->StartTimed(NCardCommand.data(), NCardData.data(),
                 datasize, Parent.NDS.GetSysClockCycles(0), ROMCnt) >= 0;
         }
-        if (!NCardTransfer) Parent.Cart->ROMCommandStart(Parent, ROMCommand);
+        if (!NCardTransfer) Parent.BusCart()->ROMCommandStart(Parent, ROMCommand);
     }
 
     // reset the FIFO
@@ -925,7 +999,7 @@ void NDSCartSlot::Interface::ROMReceiveData(u32 param)
             if (NCardTransfer && Parent.NCardDevice && ROMTransferPos <= NCardData.size()-4)
                 memcpy(&data, NCardData.data()+ROMTransferPos, 4);
             else
-                data = Parent.Cart->ROMCommandReceive();
+                data = Parent.BusCart()->ROMCommandReceive();
         }
         else
             data = 0xFFFFFFFF;
@@ -984,7 +1058,7 @@ void NDSCartSlot::Interface::ROMSendData(u32 param)
         if (NCardTransfer && Parent.NCardDevice && ROMTransferPos <= NCardData.size()-4)
             memcpy(NCardData.data()+ROMTransferPos, &data, 4);
         else
-            Parent.Cart->ROMCommandTransmit(data);
+            Parent.BusCart()->ROMCommandTransmit(data);
     }
 
     ROMDataPosCart ^= 1;
@@ -1031,7 +1105,7 @@ void NDSCartSlot::Interface::ROMEndTransfer(u32 param)
         if (NCardTransfer && Parent.NCardDevice && length <= NCardData.size())
             Parent.NCardDevice->Finish(NCardCommand.data(), NCardData.data(), length);
         else
-            Parent.Cart->ROMCommandFinish();
+            Parent.BusCart()->ROMCommandFinish();
     }
     NCardTransfer = false;
 }
@@ -1150,9 +1224,9 @@ void NDSCartSlot::Interface::WriteSPICnt(u16 val, u16 mask)
         // Toggling bit 15 doesn't affect the chipselect lines.
 
         if (SPICnt & ~val & (1<<13))
-            Parent.Cart->SPIRelease();
+            Parent.BusCart()->SPIRelease();
         else if (~SPICnt & val & (1<<13))
-            Parent.Cart->SPISelect();
+            Parent.BusCart()->SPISelect();
     }
 
     SPICnt = (SPICnt & (~mask | 0x0080)) | (val & 0xE043);
@@ -1194,9 +1268,9 @@ void NDSCartSlot::Interface::WriteSPIData(u8 val)
             }
             else
             {
-                if (!SPISelected) Parent.Cart->SPISelect();
-                SPIData = Parent.Cart->SPITransmitReceive(val);
-                if (!hold) Parent.Cart->SPIRelease();
+                if (!SPISelected) Parent.BusCart()->SPISelect();
+                SPIData = Parent.BusCart()->SPITransmitReceive(val);
+                if (!hold) Parent.BusCart()->SPIRelease();
             }
         }
         else
