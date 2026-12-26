@@ -1,5 +1,7 @@
 # Melon DS N-card DEV-EMU
 
+**Lab 16** adds [frame-based input replay, save-bank setup and automated compatibility checks](tools/ncard/LAB16.md).
+
 **Lab 15** adds [flash fault injection, interrupted formatting and dual-mode archive checks](tools/ncard/LAB15.md).
 
 **Lab 14** adds [DSi homebrew direct boot with a virtual SD and N-Card](tools/ncard/DSI.md).

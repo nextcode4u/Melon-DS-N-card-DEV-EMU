@@ -30,6 +30,7 @@ run_check faults python3 "$here/scenario-tests.py" "$disk"
 run_check interruptions "$here/powercuts.sh" "$disk"
 run_check formatting "$here/format-test.sh"
 if (( $# == 9 )); then
+    run_check provisioning "$here/banks/provision.sh" "$7"
     run_check banks "$here/banks/check.sh" "$7" "$8" "$9" "$out/banks"
 fi
 run_check storage env COLD_BOOT=1 STRICT_FAT=1 "$here/regression.sh" "$out/storage" "$menu" "$disk"

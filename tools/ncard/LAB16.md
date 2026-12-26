@@ -1,0 +1,59 @@
+# Lab 16 • XuluMenu compatibility tests
+
+The Windows kit contains development builds of XuluMenu and the virtual N-Card emulator. Extract to a new writable folder. Use Run-NCard.cmd for the DS route and Run-DSi.cmd for DSi direct launch. Keep your previous cart folder separate. No test ROMs, personal saves or physical dumps are included.
+
+## Action Replay in DS mode
+
+On a DS retail game, put a plain-text .cht file next to the game using the same base name, or supply an unpacked DSYSTEM/usrcheat.dat. Open Game Info with X, then Y. Press A to toggle a selection and Start to save it. Select followed by Start clears the selection. Start with copies of known saves. Native DSi and homebrew launches do not use the AR engine.
+
+## Linux automation
+
+Follow the [lab setup](README.md) and [DSi notes](DSI.md). Build XuluMenu with its regular and AR loaders. Use an nrioTool tree with its matching XuluMenu dependency. Python must be able to import Unicorn and the existing trace_banked fixture. Include the ARM toolchain on PATH. Keep private fixtures outside Git. The runner reads absolute paths or paths relative to the JSON file.
+
+    python3 tools/ncard/compatibility.py local.json new-results
+
+To run only a subset append one or more of the following switches
+
+    --group software
+    --group release
+    --group action-replay
+    --group writeback
+
+Each group requires xulu, disk and stock. Other inputs depend on the group. The runner keeps per-test logs and results.json. Failures return a nonzero status after the remaining groups run. The existing release tests keep checks.txt and a paired profile table in lab/. A failed setup or missing dependency must be investigated before using results.
+
+Example local.json
+
+```json
+{
+  "xulu": "XuluMenu",
+  "disk": "XuluDisk.nds",
+  "stock": "XMENU.BAK",
+  "nrio": "nrioTool",
+  "tool": "nrioTool.nds",
+  "profiles": "profile-zips",
+  "banks": "seeded-bank-cart",
+  "diamond": "ADAE.nds",
+  "save": "ADAE.SAV",
+  "full": "VPFV.nds",
+  "trimmed": "trimmed/VPFV.nds",
+  "enhanced": "V2GV.nds",
+  "warioware": "UORP.nds",
+  "jam": "UXBP.nds",
+  "ordinary": "WarioWare-Touched.nds",
+  "database": "SAVETYPE.SDB",
+  "save_cart": "writeback-cart",
+  "pending": "before-writeback.ncs",
+  "expected": "expected.SAV"
+}
+```
+
+- Software checks exercise parsers, linked CPU code and host models. The native banking replay checks the save adapter with a compatible SDK layout. It does not imply a game can complete startup.
+- Release checks run the [Lab 15 matrix](LAB15.md), plus first-time provisioning for both erase geometries. Use the [bank setup guide](banks/README.md) to prepare a compatible seeded cartridge. First-time provisioning runs independently on new disposable carts.
+- The Action Replay check uses a DS-mode Diamond fixture with separate 512 KiB save and stock menu. The embedded test code reads a word and writes its current value back on A. An opt-in emulator trace checks actual ARM7 stores. The second launch clears the selected code and repeats the button press. Check the screenshots alongside the logs. This is a runtime smoke test, not a gameplay cheat.
+- Writeback uses a matching pending overlay and known before/after save files. It checks battery loss, bit decay and healthy writeback in separate branches.
+
+## Input replay
+
+MELONDS_NCARD_KEYS accepts a comma-separated list of decimal frame numbers and hexadecimal DS button masks. For example, 360:080,420:001 presses Down then A. Each press lasts six emulated frames. Replay requires a virtual N-Card. MELONDS_NCARD_AR_TRACE enables the Diamond test probe for stores at 02000FF0 originating within the AR engine. Both options are off by default.
+
+Windows command scripts use the regular guest workflow. The automated suite runs under Linux. Hardware SD writes, live retail NAND saves, full DSi system boot and native DSi cheats are outside these checks.

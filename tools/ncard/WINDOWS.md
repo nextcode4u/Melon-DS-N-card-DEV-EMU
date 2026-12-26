@@ -1,4 +1,6 @@
-# N-Card Lab 15 for Windows x64
+# N-Card Lab 16 for Windows x64
+
+See [Lab 16](LAB16.md) for Action Replay testing and the compatibility suite.
 
 See [Lab 15](LAB15.md) for recovery and USB tests.
 

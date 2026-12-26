@@ -1235,6 +1235,23 @@ void NDS::CheckKeyIRQ(u32 cpu, u32 oldkey, u32 newkey)
 
 void NDS::SetKeyMask(u32 mask)
 {
+    // Optional virtual cartridge input replay. Each entry holds a DS button
+    // mask for six guest frames, independently of host rendering speed.
+    if (NDSCartSlot.HasNCard())
+    {
+        const char* cursor = std::getenv("MELONDS_NCARD_KEYS");
+        while (cursor && *cursor)
+        {
+            unsigned start, buttons;
+            int consumed = 0;
+            if (std::sscanf(cursor, "%9u:%3x%n", &start, &buttons, &consumed) != 2 ||
+                !consumed || (cursor[consumed] && cursor[consumed] != ',')) break;
+            if (NumFrames >= start && NumFrames - start < 6)
+                mask &= ~buttons;
+            cursor += consumed;
+            if (*cursor) ++cursor;
+        }
+    }
     u32 key_lo = mask & 0x3FF;
     u32 key_hi = (mask >> 10) & 0x3;
 
@@ -2709,6 +2726,11 @@ void NDS::ARM7Write16(u32 addr, u16 val)
 
 void NDS::ARM7Write32(u32 addr, u32 val)
 {
+    // Observe the opt-in XuluMenu VBlank test without changing guest RAM.
+    if (addr == 0x02000ff0 && ARM7.R[15] - 0x023fb000u < 0x800 &&
+        NDSCartSlot.HasNCard() && std::getenv("MELONDS_NCARD_AR_TRACE"))
+        std::fprintf(stderr, "NCard AR: frame=%u keys=%04x unchanged=%d\n", NumFrames,
+                     KeyInput & 0x3ffu, ARM7Read32(addr) == val);
     addr &= ~0x3;
 
     switch (addr & 0xFF800000)

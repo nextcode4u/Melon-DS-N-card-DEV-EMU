@@ -6,15 +6,16 @@ extern void reopen_cart(void);
 extern bool read_page(unsigned, uint8_t *, uint8_t *);
 extern bool erase_block(unsigned);
 extern bool program_page(unsigned, const uint8_t *, const uint8_t *);
+static unsigned writable = 0x480000, span = BANK_BYTES;
 static bool erase_spare(unsigned at)
 {
-    assert(at - 0x480000u < BANK_BYTES);
+    assert(at - writable < span);
     ++writes;
     return erase_block(at);
 }
 static bool program_spare(unsigned at, const uint8_t *data, const uint8_t *oob)
 {
-    assert(at - 0x480000u < BANK_BYTES);
+    assert(at - writable < span);
     ++writes;
     return program_page(at, data, oob);
 }
@@ -38,6 +39,31 @@ int main(int argc, char **argv)
     unsigned pages = open_cart(argv[1], argv[2], argv[3]);
     device = (struct bank_device){pages,     pages << 17, (pages << 17) - 0x100000,
                                   read_page, erase_spare, program_spare};
+    if (!strcmp(argv[5], "provision"))
+    {
+        size = read_file(argv[4], starter, sizeof starter);
+        assert(size && size % 8 == 0);
+        capture(before);
+        check(bank_inspect(&device, &job, NULL));
+        writable = BANK_FIRST;
+        span = BANK_SAVE_BYTES;
+        assert(!writes && job.plan.pair.addr[0] == writable &&
+               job.plan.pair.addr[1] == writable + BANK_BYTES);
+        assert(bank_backup(&job));
+        check(bank_install(&device, &job, NULL));
+        assert(writes);
+        reopen_cart();
+        assert(bank_verify_install(&device, &job));
+        capture(after);
+        assert(!memcmp(before + 2 * SETUP_BANK, after + 2 * SETUP_BANK, 6 * SETUP_BANK));
+        expect("sd:/BANK000/WINDOW.BIN", before, SETUP_REGION);
+        unsigned prior = writes;
+        assert(strstr(inspect(), "ECC verified"));
+        assert(bank_install(&device, &job, NULL) && prior == writes);
+        bank_job_free(&job);
+        printf("PASS %u pages/block, provisioned, reopened, ECC verified, repeat wrote nothing\n", pages);
+        return 0;
+    }
     assert(read_file(argv[4], input, sizeof input) == sizeof input);
     // A real save, including unequal halves, makes peer-copy errors visible.
     assert(memcmp(input, input + BANK_BYTES, BANK_BYTES));
