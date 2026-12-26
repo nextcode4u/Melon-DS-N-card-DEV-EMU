@@ -16,6 +16,7 @@ export MTOOLS_SKIP_CHECK=1
 "$out/builder" "$mib" "$pages" "$cluster" fat "$out/fat.bin"
 mmd -i "$out/fat.bin" ::DSYSTEM ::Games
 if [[ -n ${NC_MENU:-} ]]; then mcopy -i "$out/fat.bin" "$NC_MENU" ::xmenu.dat; fi
+if [[ -n ${NC_CHEATS:-} ]]; then mcopy -i "$out/fat.bin" "$NC_CHEATS" ::DSYSTEM/usercheat.dat; fi
 if [[ -n ${NC_BANKS:-} ]]; then
     mcopy -i "$out/fat.bin" "$NC_BANKS" ::DSYSTEM/XMENU.BAK
     python3 -c 'import struct,sys;sys.stdout.buffer.write(struct.pack("<4I",0xfeefab01,0x400000,0xfeefab02,0x440000))' > "$out/SAVETYPE.SDB"

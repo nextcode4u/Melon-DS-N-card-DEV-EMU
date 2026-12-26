@@ -4,7 +4,7 @@ The Windows kit contains development builds of XuluMenu and the virtual N-Card e
 
 ## Action Replay in DS mode
 
-On a DS retail game, put a plain-text .cht file next to the game using the same base name, or supply an unpacked DSYSTEM/usrcheat.dat. Open Game Info with X, then Y. Press A to toggle a selection and Start to save it. Select followed by Start clears the selection. Start with copies of known saves. Newer development builds also support separate .dsi.cht lists for compatible SDK5 4 Mbit games. Homebrew has no AR engine.
+For the current launcher, place an unpacked R4 database at DSYSTEM/usercheat.dat or DSYSTEM/usrcheat.dat. Use X then Y to choose codes for the highlighted game. A toggles a code and Start saves the list. Select then Start clears it. The emulator regression supplies a synthetic database in the virtual cart. DS and native DSi selections are independent.
 
 ## Linux automation
 

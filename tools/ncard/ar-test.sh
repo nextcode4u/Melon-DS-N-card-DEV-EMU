@@ -17,15 +17,24 @@ cp "$5" "$out/ADAE.nds"
 cp "$6" "$out/ADAE.SAV"
 touch "$out/ADAE.4MB"
 # Read a word into the AR data register, then store the same value back.
-cat >"$out/ADAE.cht" <<'CODES'
-[Lab A button readback]
-94000130 FFFE0000
-D9000000 02000FF0
-D6000000 02000FF0
-D2000000 00000000
-CODES
+python3 - "$out/ADAE.nds" "$out/usercheat.dat" <<'DATABASE'
+from pathlib import Path
+import struct, sys, zlib
+with open(sys.argv[1], 'rb') as game:
+    header = game.read(512)
+pack = struct.pack
+title = b'Lab A button readback\0\0'
+title += bytes(-len(title) % 4)
+lines = pack('<8I', 0x94000130, 0xfffe0000, 0xd9000000, 0x02000ff0,
+             0xd6000000, 0x02000ff0, 0xd2000000, 0)
+item = title + pack('<I',len(lines)//4) + lines
+record = b'Lab\0' + pack('<I',1) + bytes(32) + pack('<I',len(item)//4) + item
+index = pack('<4sIQ',header[12:16],zlib.crc32(header)^0xffffffff,288)
+Path(sys.argv[2]).write_bytes(b'R4 CheatCode'.ljust(256,b'\0') + index + bytes(16) + record)
+DATABASE
+export NC_CHEATS="$out/usercheat.dat"
 export NC_MENU=$(realpath "$2") NC_BANKS=$(realpath "$4")
-PAGES=128 MIB=256 CLUSTER=32 "$here/create.sh" "$out/cart" "$out"/ADAE.{nds,SAV,4MB,cht}
+PAGES=128 MIB=256 CLUSTER=32 "$here/create.sh" "$out/cart" "$out"/ADAE.{nds,SAV,4MB}
 sha256sum "$out/cart/nand.bin" >> "$out/inputs.sha256"
 export MELONDS_NCARD_TRACE=1 MELONDS_NCARD_AR_TRACE=1 SDL_AUDIODRIVER=dummy QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
 for phase in enabled disabled; do
