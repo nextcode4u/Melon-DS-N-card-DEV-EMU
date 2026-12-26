@@ -11,7 +11,7 @@ disk=$(realpath "$3")
 export NC_MENU=$(realpath "$2") MIB=128 PAGES=64 CLUSTER=32
 unset NC_INFO NC_MAIN NC_SPARE NC_BANKS NC_BANK_WINDOW NC_BLOCK0 NC_REMAP
 unset MELONDS_NCARD_FORK MELONDS_NCARD_USB MELONDS_NCARD_USB_TEST VOLATILE
-unset MELONDS_NCARD_CUT_PERCENT MELONDS_NCARD_WEAR_LIMIT
+unset MELONDS_NCARD_WEAK_PAGE MELONDS_NCARD_BAD_BLOCK MELONDS_NCARD_CUT_PERCENT MELONDS_NCARD_WEAR_LIMIT
 unset MELONDS_NCARD_FAIL_PROGRAM MELONDS_NCARD_FAIL_ERASE MELONDS_NCARD_TIMING
 export MELONDS_NCARD_TRACE=1 SDL_AUDIODRIVER=dummy QT_QPA_PLATFORM=xcb LIBGL_ALWAYS_SOFTWARE=1
 "$here/create.sh" "$dir" "$disk"
@@ -55,9 +55,11 @@ for board in d12 d14; do
     done
     kill "$child" 2>/dev/null || true
     wait "$child" 2>/dev/null || true
-    grep -q "READ(10) verification passed" "$dir/$board.log"
+    for bytes in 512 4096; do
+        grep -Fq "READ(10) verification passed ($bytes bytes)" "$dir/$board.log"
+    done
     grep -q "EJECT passed" "$dir/$board.log"
-    echo "PASS $board: enumeration, inquiry, capacity, read, RAM write, readback and eject"
+    echo "PASS $board: enumeration, inquiry, capacity, read, 512 and 4096 byte RAM writes, readback and eject"
 done
 sha256sum -c "$dir/base.check"
 sha256sum -c "$dir/overlay.check"

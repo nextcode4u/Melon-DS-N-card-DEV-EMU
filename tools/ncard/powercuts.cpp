@@ -53,7 +53,7 @@ int main(int argc, char **argv)
     const unsigned steps = ordinal;
     assert(steps == 448 + (erase == 0x40000 ? 4 : 7));
     auto golden = window(b);
-    for (const char *prefix : {"0", "50"})
+    for (const char *prefix : {"0", "1", "50", "99"})
     {
         setenv("MELONDS_NCARD_CUT_PERCENT", prefix, 1);
         for (unsigned step = 1; step <= steps; step++)

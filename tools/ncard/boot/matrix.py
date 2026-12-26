@@ -18,17 +18,20 @@ parser = argparse.ArgumentParser(description=__doc__)
 for field in ('directory', 'menu', 'disk', 'output'):
     parser.add_argument(field, type=lambda p: Path(p).resolve())
 parser.add_argument('--strict', action='store_true', help='Disable legacy handoff compatibility')
+parser.add_argument('--dsi', type=lambda p: Path(p).resolve(), help='Compare DSi launcher boots against a synthetic baseline')
+parser.add_argument('--cluster', choices=['32','64'], default='32')
 args = parser.parse_args()
 archives = sorted(args.directory.glob('*.zip'))
 if not archives:
     parser.error('No ZIP files in the profile directory')
 args.output.mkdir()
-env = dict(os.environ, MIB='256', PAGES='128', CLUSTER='32', NC_MENU=str(args.menu),
+env = dict(os.environ, MIB='256', PAGES='128', CLUSTER=args.cluster, NC_MENU=str(args.menu),
            MELONDS_NCARD_TRACE='1', SDL_AUDIODRIVER='dummy', QT_QPA_PLATFORM='xcb', LIBGL_ALWAYS_SOFTWARE='1')
 for key in ('NC_INFO', 'NC_BANK_WINDOW', 'NC_BLOCK0', 'NC_MAIN', 'NC_SPARE', 'NC_REMAP', 'NC_BANKS', 'VOLATILE',
             'MELONDS_NCARD_FAIL_PROGRAM', 'MELONDS_NCARD_FAIL_ERASE', 'MELONDS_NCARD_STRICT'):
     env.pop(key, None)
 for key in ('MELONDS_NCARD_USB','MELONDS_NCARD_USB_TEST','MELONDS_NCARD_FORK',
+            'MELONDS_NCARD_BAD_BLOCK','MELONDS_NCARD_WEAK_PAGE','MELONDS_NCARD_DSI',
             'MELONDS_NCARD_CUT_PERCENT','MELONDS_NCARD_WEAR_LIMIT','MELONDS_NCARD_TIMING'):
     env.pop(key, None)
 env['VOLATILE']='1'
@@ -44,10 +47,11 @@ def capture(cart, name, launcher):
     log = args.output / (name + '.log')
     png = args.output / (name + '.png')
     with log.open('w') as output:
-        proc = subprocess.Popen([here/'run.sh', cart, launcher], stdout=output,
+        cmd = [here/'dsi.sh', cart, args.dsi] if args.dsi else [here/'run.sh', cart, launcher]
+        proc = subprocess.Popen(cmd, stdout=output,
                                 stderr=subprocess.STDOUT, env=env)
         try:
-            deadline = time.monotonic() + 60
+            deadline = time.monotonic() + 150
             while time.monotonic() < deadline and proc.poll() is None:
                 if 'NCard: frame 240 ' in log.read_text(errors='replace'):
                     break
@@ -109,7 +113,14 @@ with tempfile.TemporaryDirectory() as work, (args.output/'results.csv').open('w'
         run(here/'create.sh',cart,args.disk)
         firmware=populate(cart,root/f'build-{mib}-{pages}',pages)
         baseline, screen=capture(cart,f'baseline-{mib}-{pages}',args.disk)
-        if 'NCard: frame 240 ' not in baseline or baseline.count('c1 10cf0000')<2:
+        def reached(text):
+            if 'NCard: frame 240 ' not in text or any(x in text for x in
+                    ('early NAND', 'data abort', 'prefetch abort', 'NCard: unhandled')):
+                return False
+            if args.dsi:
+                return 'native DSi direct boot' in text and 'c1 10cf0000' in text
+            return text.count('c1 10cf0000') >= 2
+        if not reached(baseline):
             raise RuntimeError('Direct launch did not reach browser')
         for case in group:
             chip=f'0x{case.chip:08x}'
@@ -131,9 +142,8 @@ with tempfile.TemporaryDirectory() as work, (args.output/'results.csv').open('w'
                         f.write(disk[pos:pos+2048].ljust(2048,b'\xff')+b'\xff'*64)
             text,png=capture(cart,'cart-'+case.name,'@power')
             delta=compare(screen,png)
-            ok=(text.count('c1 10cf0000')>=2 and 'NCard: frame 240 ' in text and
-                'active map 00008000' in text and delta<=1000 and
-                f'attached ID {case.chip:08x}' in text and 'early NAND' not in text)
+            ok=(reached(text) and (args.dsi is not None or 'active map 00008000' in text)
+                and delta<=1000 and f'attached ID {case.chip:08x}' in text)
             passed+=int(ok)
             failed+=int(not ok)
             writer.writerow([case.name,case.source,chip,mib,pages,hex(address(0)),

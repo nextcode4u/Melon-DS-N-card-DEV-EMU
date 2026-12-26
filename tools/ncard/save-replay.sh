@@ -2,8 +2,10 @@
 # Validate a known pending-save case on a generated image. Never open the
 # source journal for writing. Keep all guest files in the requested new folder.
 set -euo pipefail
+runner=run.sh
+if [[ ${1:-} == --dsi ]]; then runner=dsi.sh; shift; fi
 if [[ $# != 7 ]]; then
-    echo "Usage: $0 SYNTHETIC_CART PENDING_NCS LAUNCHER ::Games/NAME.SAV OLD_SAVE EXPECTED_SAVE NEW_OUTPUT" >&2
+    echo "Usage: $0 [--dsi] SYNTHETIC_CART PENDING_NCS LAUNCHER ::Games/NAME.SAV OLD_SAVE EXPECTED_SAVE NEW_OUTPUT" >&2
     exit 2
 fi
 here=$(dirname "$(realpath "$0")")
@@ -43,7 +45,7 @@ for n in 1 2 0; do
         unset MELONDS_NCARD_FORK
     fi
     xvfb-run -a bash -eu -c '
-        "$1/run.sh" "$2" "$3" >"$2/$4.log" 2>&1 &
+        "$1" "$2" "$3" >"$2/$4.log" 2>&1 &
         pid=$!
         trap "kill -KILL $pid 2>/dev/null || true" EXIT
         for i in {1..900}; do
@@ -52,9 +54,12 @@ for n in 1 2 0; do
             sleep .2
         done
         grep -q "NCard: frame 1200 " "$2/$4.log"
-        [[ $(grep -c "c1 10cf0000" "$2/$4.log") -ge 2 ]]
+        expected=2
+        if [[ $1 == */dsi.sh ]]; then expected=1; fi
+        [[ $(grep -c "c1 10cf0000" "$2/$4.log") -ge $expected ]]
         import -window root "$2/$4.png"
-    ' _ "$here" "$out" "$app" "$n"
+    ' _ "$here/$runner" "$out" "$app" "$n"
+    if [[ $runner == dsi.sh ]]; then grep -q 'native DSi direct boot' "$out/$n.log"; fi
     img="$out/$n.fat"
     "$out/export" "$out/nand.bin" "$(cat "$out/id.txt")" "$state" "$img"
     mcopy -i "$img" "$save" - > "$out/$n.sav"

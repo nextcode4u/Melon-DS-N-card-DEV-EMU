@@ -14,6 +14,10 @@ class NCardWriter
                            (!std::getenv("MELONDS_NCARD_STATE") || !*std::getenv("MELONDS_NCARD_STATE"));
     std::vector<u8> trial;
     unsigned sent = 0;
+    // Follow the LBA 0 check with an unaligned, eight-sector transfer on
+    // synthetic volumes with enough reserved space. Only volatile carts.
+    bool bulk = false;
+    unsigned TransferSize() const { return bulk ? 4096 : 512; }
     bool awaiting = false;
     u16 regs[128]{}, type[32]{};
     unsigned ep = 0, cmd = 0, pos = 0, len = 0, irq = 0, phase = 0, pause = 0, age = 0;
@@ -53,7 +57,10 @@ class NCardWriter
         if (opcode == 0x12)
             cbw[19] = 36;
         if (opcode == 0x28 || opcode == 0x2a)
-            cbw[23] = 1;
+        {
+            cbw[20] = bulk ? 1 : 0;
+            cbw[23] = count / 512;
+        }
         if (opcode == 0x1b)
             cbw[19] = 2;
         awaiting = true;
@@ -91,9 +98,9 @@ class NCardWriter
             {
                 unsigned expected = phase == 6                    ? 36
                                     : phase == 7                  ? 8
-                                    : (phase == 8 || phase == 10) ? 512
+                                    : (phase == 8 || phase == 10) ? TransferSize()
                                                                   : 0;
-                if ((phase == 9 && sent != 512) || b[4] != phase || b[5] || b[6] || b[7] || b[8] ||
+                if ((phase == 9 && sent != TransferSize()) || b[4] != phase || b[5] || b[6] || b[7] || b[8] ||
                     b[9] || b[10] || b[11] || b[12] != 0 || reply.size() != expected)
                     return Fail("bad command status or length");
                 if (phase == 7 && (reply[4] || reply[5] || reply[6] != 2 || reply[7]))
@@ -118,10 +125,20 @@ class NCardWriter
                 std::fprintf(stderr, "NCard USB: %s passed (%u bytes)\n", names[phase - 6],
                              phase == 9 ? unsigned(sent) : expected);
                 awaiting = false;
-                phase = (phase == 8 && !roundtrip) ? 12 : phase + 1;
+                if (phase == 10 && !bulk && (reply[14] + 256 * reply[15]) >= 9)
+                {
+                    bulk = true;
+                    trial.resize(TransferSize());
+                    for (unsigned i = 0; i < trial.size(); ++i)
+                        trial[i] = u8((i * 31) ^ (i >> 8));
+                    sent = 0;
+                    phase = 9;
+                }
+                else
+                    phase = (phase == 8 && !roundtrip) ? 12 : phase + 1;
                 pause = 4;
             }
-            else if (reply.size() + b.size() <= 512)
+            else if (reply.size() + b.size() <= TransferSize())
                 reply.insert(reply.end(), b.begin(), b.end());
             else
                 Fail("oversize response");
@@ -190,15 +207,15 @@ class NCardWriter
                 break;
             case 8:
                 if (!awaiting)
-                    SCSI(0x28, 10, 512);
+                    SCSI(0x28, 10, TransferSize());
                 break;
             case 9:
                 if (!awaiting)
                 {
-                    SCSI(0x2a, 10, 512);
+                    SCSI(0x2a, 10, TransferSize());
                     pause = 3;
                 }
-                else if (sent < 512)
+                else if (sent < TransferSize())
                 {
                     unsigned end = sent + (d12 ? 64 : 512);
                     Send(false, std::vector<u8>(trial.begin() + sent, trial.begin() + end));
@@ -207,7 +224,7 @@ class NCardWriter
                 break;
             case 10:
                 if (!awaiting)
-                    SCSI(0x28, 10, 512);
+                    SCSI(0x28, 10, TransferSize());
                 break;
             case 11:
                 if (!awaiting)

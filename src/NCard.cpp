@@ -114,6 +114,8 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
         !parameter("MELONDS_NCARD_CUT_PERCENT", dev->cutPercent, 99)) return {};
     if (!dev->ConfigureTiming()) return {};
     dev->block = id & 0x20000000 ? 128 : 64;
+    if (!parameter("MELONDS_NCARD_BAD_BLOCK", dev->badBlock, dev->pages / dev->block - 1) ||
+        !parameter("MELONDS_NCARD_WEAK_PAGE", dev->weakPage, dev->pages - 1)) return {};
     dev->trace = std::getenv("MELONDS_NCARD_TRACE") != nullptr;
     if (const char *n = std::getenv("MELONDS_NCARD_FAIL_PROGRAM"))
         dev->failProgram = std::strtoul(n, nullptr, 0);
@@ -453,6 +455,11 @@ void NCard::Nand(const Byte *cmd)
             TraceFault("erase");
             failed = true;
         }
+        else if (mode == Mode::Erase && selected && row / block == badBlock)
+        {
+            TraceFault("bad block erase");
+            failed = true;
+        }
         else if (mode == Mode::Erase && selected && wearLimit && Wear(row) >= wearLimit)
         {
             TraceFault("wear limit on erase");
@@ -475,6 +482,11 @@ void NCard::Nand(const Byte *cmd)
         const Page *old = Load(row);
         if (mode != Mode::Program || !selected || failed || !old)
             failed = true;
+        else if (row / block == badBlock)
+        {
+            TraceFault("bad block program");
+            failed = true;
+        }
         else if (++programAttempts == failProgram)
         {
             TraceFault("program");
@@ -482,6 +494,19 @@ void NCard::Nand(const Byte *cmd)
         }
         else
         {
+            // Miss one requested 1->0 transition with a successful status.
+            // Preserve previously cleared bits and the guest's original ECC.
+            if (row == weakPage)
+            {
+                for (unsigned i = 0; i < Main; ++i)
+                {
+                    unsigned changes = (*old)[i] & ~staged[i];
+                    if (!changes) continue;
+                    staged[i] |= Byte(changes & -changes);
+                    TraceFault("silent program");
+                    break;
+                }
+            }
             for (unsigned i = 0; i < Record; i++)
                 staged[i] &= (*old)[i];
             Queue(Pending::Program);

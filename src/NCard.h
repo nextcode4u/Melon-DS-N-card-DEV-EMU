@@ -66,6 +66,8 @@ private:
     FILE *base=nullptr,*log=nullptr;
     std::unordered_map<uint32_t,Page> overlay;
     std::unordered_map<uint32_t,uint32_t> erased;
+    // Optional fault fixture, in zero-based physical units. Never modifies the base.
+    uint32_t badBlock=UINT32_MAX, weakPage=UINT32_MAX;
     uint32_t wearLimit=0, cutPercent=0, baseSum=0;
     bool identified=false;
     std::string original, branch;

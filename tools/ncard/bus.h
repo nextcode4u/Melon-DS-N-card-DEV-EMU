@@ -52,6 +52,40 @@ struct Bus
         data(4);
         assert(buf[0] == 192);
     }
+    void readRecord(unsigned page, Byte *data, Byte *spare)
+    {
+        raw(0);
+        select(page);
+        raw(0x30);
+        for (unsigned i = 0; i < 2048; i += 512)
+        {
+            this->data(512);
+            memcpy(data + i, buf, 512);
+        }
+        this->data(64);
+        memcpy(spare, buf, 64);
+    }
+    void programRecord(unsigned page, const Byte *data, const Byte *spare)
+    {
+        raw(0x80);
+        select(page);
+        for (unsigned i = 0; i < 2048; i += 512)
+        {
+            Byte cmd[8] = {0xd3};
+            cmd[7] = data[i];
+            memcpy(buf, data + i + 1, 511);
+            buf[511] = 255;
+            assert(dev->Start(cmd, buf, 512) == 1);
+            dev->Finish(cmd, buf, 512);
+        }
+        for (unsigned i = 0; i < 64; i += 4)
+        {
+            uint32_t word;
+            memcpy(&word, spare + i, 4);
+            cmd(0xd1, 0x44, word);
+        }
+        raw(0x10);
+    }
     void erase(unsigned row)
     {
         raw(0x60);

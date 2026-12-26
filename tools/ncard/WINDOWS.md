@@ -1,4 +1,6 @@
-# N-Card Lab 14 for Windows x64
+# N-Card Lab 15 for Windows x64
+
+See [Lab 15](LAB15.md) for recovery and USB tests.
 
 See [DSi homebrew](DSI.md) for Run-DSi.cmd.
 

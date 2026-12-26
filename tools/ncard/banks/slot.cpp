@@ -21,16 +21,7 @@ extern "C" unsigned open_cart(const char *image, const char *overlay, const char
 extern "C" bool read_page(unsigned addr, Byte *data, Byte *spare)
 {
     assert(!(addr % 2048));
-    bus.raw(0);
-    bus.select(addr / 2048);
-    bus.raw(0x30);
-    for (unsigned i = 0; i < 2048; i += 512)
-    {
-        bus.data(512);
-        memcpy(data + i, bus.buf, 512);
-    }
-    bus.data(64);
-    memcpy(spare, bus.buf, 64);
+    bus.readRecord(addr / 2048, data, spare);
     return bus.dev->Unknown == 0;
 }
 static bool status()
@@ -48,23 +39,6 @@ extern "C" bool erase_block(unsigned at)
 extern "C" bool program_page(unsigned addr, const Byte *data, const Byte *spare)
 {
     assert(addr >= 0x400000 && addr < 0x4c0000 && !(addr % 2048));
-    bus.raw(0x80);
-    bus.select(addr / 2048);
-    for (unsigned i = 0; i < 2048; i += 512)
-    {
-        Byte cmd[8] = {0xd3};
-        cmd[7] = data[i];
-        memcpy(bus.buf, data + i + 1, 511);
-        bus.buf[511] = 255;
-        assert(bus.dev->Start(cmd, bus.buf, 512) == 1);
-        bus.dev->Finish(cmd, bus.buf, 512);
-    }
-    for (unsigned i = 0; i < 64; i += 4)
-    {
-        uint32_t word;
-        memcpy(&word, spare + i, 4);
-        bus.cmd(0xd1, 0x44, word);
-    }
-    bus.raw(0x10);
+    bus.programRecord(addr / 2048, data, spare);
     return status();
 }

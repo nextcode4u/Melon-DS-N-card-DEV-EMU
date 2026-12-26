@@ -3,6 +3,7 @@
 #include "timing.inc"
 #include "interruption.inc"
 #include "lifecycle.inc"
+#include "media.inc"
 static void bootChecks(const char *base, unsigned id)
 {
     Bus b{NCard::Open(base, id)};
@@ -77,6 +78,7 @@ int main(int argc, char **argv)
     assert(argc == 4);
     unsigned id = std::stoul(argv[2], nullptr, 0);
     const unsigned block = id & 0x20000000 ? 128 : 64;
+    mediaChecks(argv[1],id,std::string(argv[3])+".media");
     lifecycle(argv[1],id,std::string(argv[3])+".wear");
     interruptionChecks(argv[1],id,std::string(argv[3])+".interrupt");
     timingChecks(argv[1], id);

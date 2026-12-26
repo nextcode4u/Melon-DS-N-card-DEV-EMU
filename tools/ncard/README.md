@@ -1,5 +1,7 @@
 # N-Card development kit for melonDS 1.1
 
+**Lab 15** adds [flash fault injection, interrupted formatting and dual-mode archive checks](LAB15.md).
+
 **Lab 14** adds [DSi homebrew direct boot with a virtual SD and N-Card](DSI.md).
 
 **Lab 13** adds [capture import, battery and flash faults, and release checks](LAB13.md). Lab 12 added [checkpoint, wear and USB tests](LAB12.md) alongside [timing and FAT checks](TIMING.md) and includes [bank recovery testing](banks/README.md) and [guest boot and archive replay](boot/README.md). Start there for the new power-on path. The original direct-launch tools remain available.

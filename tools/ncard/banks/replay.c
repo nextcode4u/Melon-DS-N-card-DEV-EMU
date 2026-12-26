@@ -66,7 +66,8 @@ int main(int argc, char **argv)
         puts("Seeded one bad bit at 0x443f63 with unchanged ECC");
         return 0;
     }
-    assert(!strcmp(argv[5], "move"));
+    bool reject = !strcmp(argv[5], "reject");
+    assert(reject || !strcmp(argv[5], "move"));
     capture(before);
     struct bank_move move = {0};
     assert(inspect());
@@ -74,7 +75,22 @@ int main(int argc, char **argv)
     assert(!writes && move.index == 1 && move.faults == 1 && job.plan.pair.addr[1] == 0x480000);
     assert(!memcmp(job.pattern, input + BANK_BYTES, BANK_BYTES));
     assert(bank_move_backup(&job, &move));
-    check(bank_move_install(&device, &job, &move, NULL));
+    const char *result = bank_move_install(&device, &job, &move, NULL);
+    if (reject)
+    {
+        assert(result && !strcmp(result, "Spare failed. Original kept.") && writes);
+        reopen_cart();
+        capture(after);
+        assert(!memcmp(before, after, 2 * SETUP_BANK));
+        assert(!memcmp(before + 3 * SETUP_BANK, after + 3 * SETUP_BANK, 5 * SETUP_BANK));
+        expect("sd:/BANK000/WINDOW.BIN", before, SETUP_REGION);
+        printf("PASS spare rejected after %u writes, original banks and backup exact\n", writes);
+        bank_job_free(&job);
+        free(move.updated);
+        free(move.overlay);
+        return 0;
+    }
+    check(result);
     reopen_cart();
     assert(bank_move_verify(&device, &job, &move));
     capture(after);

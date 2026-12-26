@@ -20,6 +20,21 @@ id=$(cat "$cart/id.txt")
 cd "$work"
 cp "$cart/changes.ncs" seed.ncs
 ./build/banks "$cart/nand.bin" seed.ncs "$id" "$save" seed
+# Keep each trial's registry, scratch files, SD backup and NAND overlay separate.
+pages=$(( (id & 0x20000000) ? 128 : 64 ))
+for fault in "BAD_BLOCK=$((0x480000 / 2048 / pages))" "WEAK_PAGE=2367" \
+             "FAIL_PROGRAM=384" "FAIL_ERASE=2" "WEAR_LIMIT=1"; do
+    (
+        echo "Testing $fault"
+        mkdir "$fault"
+        cp -r cart: sd: seed.ncs "$fault/"
+        cd "$fault"
+        env "MELONDS_NCARD_$fault" ../build/banks "$cart/nand.bin" seed.ncs "$id" "$save" reject
+        cmp "$cart/SAVETYPE.SDB" cart:/DSYSTEM/savetype.sdb
+        cmp "$cart/SAVETYPE.SDB" sd:/BANK000/ORIGINAL.SDB
+        tail -c 262144 "$save" | cmp - sd:/BANK000/RECOVER.BIN
+    )
+done
 cp seed.ncs migration.ncs
 ./build/banks "$cart/nand.bin" migration.ncs "$id" "$save" move
 cmp "$cart/SAVETYPE.SDB" sd:/BANK000/ORIGINAL.SDB

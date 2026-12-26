@@ -172,6 +172,8 @@ std::unique_ptr<NCard> NCard::Restore(const std::vector<Byte> &bytes)
     if (word() != 0x3153434e || word() != chip || word() != pages || word() != baseSum)
         return {};
     auto d = std::unique_ptr<NCard>(new NCard);
+    d->badBlock = badBlock;
+    d->weakPage = weakPage;
     d->chip = chip;
     d->pages = pages;
     d->block = block;
