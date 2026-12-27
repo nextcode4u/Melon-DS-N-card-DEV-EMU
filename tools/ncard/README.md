@@ -1,5 +1,7 @@
 # N-Card development kit for melonDS 1.1
 
+**Lab 20** adds [virtual retail NAND and trace review](LAB20.md).
+
 **Lab 19** adds [guest diagnostics and automated story replay](LAB19.md).
 
 **Lab 18** adds [hardware alias samples, switch timing and FAT12 seeding](LAB18.md).

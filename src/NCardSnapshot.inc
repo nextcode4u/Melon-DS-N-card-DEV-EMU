@@ -79,6 +79,13 @@ std::vector<NCard::Byte> NCard::Snapshot()
         word(e.first);
         copy(e.second);
     }
+    if (retail.slot) {
+        word(0x31444e52); // RND1
+        word(retail.slot); word(retail.window); word(retail.address);
+        word(retail.used); word(retail.enabled);
+        copy(retail.buffer);
+    }
+    if(out.size()+4>MaxState)return {};
     word(hash(out.data(), out.size()));
     return out;
 }
@@ -251,14 +258,27 @@ std::unique_ptr<NCard> NCard::Restore(const std::vector<Byte> &bytes)
             return {};
     }
     n = word();
-    if (!ok || n > pages || uint64_t(n) * (Record + 4) != end - at)
+    if (!ok || uint64_t(n) * (Record + 4) > end - at)
         return {};
     while (n--)
     {
         unsigned key = word();
-        if (key >= pages || d->overlay.count(key))
+        if ((key >= pages && !validRetailKey(key)) || d->overlay.count(key))
             return {};
         copy(d->overlay[key]);
+    }
+    if(ok && at<end) {
+        if(end-at!=24+Main || word()!=0x31444e52)return {};
+        auto &r=d->retail;
+        r.slot=word(); r.window=word(); r.address=word(); r.used=word();
+        unsigned enabled=word();
+        if(!r.slot || r.slot>=RetailCount || enabled>1 || r.used>Main)return {};
+        const auto& profile=RetailProfiles[r.slot];
+        if((r.window && (r.window%Window || r.window-profile.base>=profile.size)) ||
+            (r.address && (r.address%Main || r.address-r.window>=Window || !enabled)) ||
+            (r.used && !r.address) || (enabled && !r.window))return {};
+        r.enabled=enabled;
+        copy(r.buffer);
     }
     if (!ok || at != end || !d->Fork())
         return {};

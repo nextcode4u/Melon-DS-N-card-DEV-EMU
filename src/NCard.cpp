@@ -42,6 +42,8 @@ uint32_t hash(const Byte *p, unsigned n, uint32_t h = 2166136261u)
 #endif
 } // namespace
 
+#include "NCardRetail.inc"
+
 std::unique_ptr<NCard> NCard::FromEnv()
 {
     const char *path = std::getenv("MELONDS_NCARD");
@@ -151,6 +153,7 @@ void NCard::Reset()
     sequence.fill(0);
     cached = row = ~0u;
     col = map = pending = 0;
+    retail={};
     selected = window = failed = wel = false;
     saveSize = Save;
     spiOp = 0;
@@ -272,6 +275,7 @@ bool NCard::MountLog(const char *path)
             if (!n || n > Record || (key ^ SaveKey) > Save - n)
                 return false;
         }
+        else if (validRetailKey(key)) { if (n!=Record) return false; }
         else if (key >= pages || (n ? n != Record : key % block != 0))
             return false;
         if (std::fread(buf.data(), 1, n, log) != n || le(rec + 8) != hash(buf.data(), n, hash(rec, 8)))
@@ -723,6 +727,10 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
     if (trace && (Commands <= 48 || !(Commands % 10000) || cmd[0] == 0xc1))
         std::fprintf(stderr, "NCard: #%llu %02x %08x len=%u row=%x col=%x\n",
                      (unsigned long long)Commands, cmd[0], addr, n, row, col);
+    if (retail.slot) {
+        int result=RetailStart(cmd,data,n);
+        if(result>=0)return result;
+    }
     if (cmd[0] != 0xc1 && cmd[0] != 0x66)
         setup = Setup::Idle;
     switch (cmd[0])
@@ -788,6 +796,7 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
             {
                 handoff = map == 0x8000 && pending == 0x40000;
                 map = pending;
+                SelectRetail();
             }
             break;
         case 0xd:
@@ -856,6 +865,13 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
 }
 void NCard::Finish(const Byte *cmd, const Byte *data, unsigned n)
 {
+    if (cmd[0]==0x81 && retail.slot) {
+        if(retail.enabled && retail.address && n<=Main-retail.used) {
+            std::memcpy(retail.buffer.data()+retail.used,data,n);
+            retail.used+=n;
+        }
+        return;
+    }
     if (cmd[0] == 0xd3)
     {
         if (mode != Mode::Program || !selected || n != 512 || col > Main - 512)

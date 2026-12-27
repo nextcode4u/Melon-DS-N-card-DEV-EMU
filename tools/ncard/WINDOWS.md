@@ -1,4 +1,6 @@
-# N-Card Lab 19 for Windows x64
+# N-Card Lab 20 for Windows x64
+
+See [Lab 20](LAB20.md) for virtual cartridge NAND saves, export and dual maps.
 
 See [Lab 19](LAB19.md) for guest diagnostics and save replay.
 

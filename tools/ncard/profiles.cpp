@@ -113,10 +113,23 @@ static void mapProbe(const char *path, unsigned id)
         memset(page,0x41+i,sizeof page);
         bus.programRecord(target/2048,page,spare);
     }
-    auto read=[&](unsigned slot,unsigned expected) {
+    // Distinct sentinels for entries 16382 and 16383 of each half.
+    for(unsigned bank=0;bank<2;bank++) {
+        memset(page,255,sizeof page);
+        for(unsigned j=0;j<2;j++) {
+            unsigned target=0x810000+(bank*2+j)*0x4000;
+            for(unsigned k=0;k<4;k++) page[2040+4*j+k]=Byte(target>>(8*k));
+        }
+        bus.programRecord((0x300000+bank*0x20000+0xf800)/2048,page,spare);
+        for(unsigned j=0;j<2;j++) {
+            memset(page,0x51+bank*2+j,sizeof page);
+            bus.programRecord((0x810000+(bank*2+j)*0x4000)/2048,page,spare);
+        }
+    }
+    auto read=[&](unsigned slot,unsigned expected,unsigned address=0x8000) {
         for(unsigned value:{0x07000000u,0x08000000u|slot,0x09000000u,0x0fb40000u})
             bus.control(value);
-        Byte cmd[8]={0xb7,0,0,0x80,0};
+        Byte cmd[8]={0xb7,Byte(address>>24),Byte(address>>16),Byte(address>>8),Byte(address)};
         assert(bus.dev->Start(cmd,bus.buf,512)==0);
         for(Byte v:bus.buf) assert(v==expected);
     };
@@ -124,11 +137,15 @@ static void mapProbe(const char *path, unsigned id)
     for(unsigned delta:{4,32,256,2048,4096,8192,16384})
         read(0x300000+delta,delta==16384 && id!=0x2555d5ec?0x42:0x41);
     for(unsigned i=0;i<32;i++) {
+        for(unsigned j=0;j<2;j++) {
+            read(0x320000,0x53+j,0xfff8000+j*0x4000);
+            read(0x300000,0x51+j,0xfff8000+j*0x4000);
+        }
         read(0x320000,0x43);
         read(0x300000,0x41);
     }
     assert(bus.dev->Unknown==0);
-    puts("PASS seven MapProbe9 aliases, chip isolation and shared-block alternating reads");
+    puts("PASS seven MapProbe9 aliases, four high entries, chip isolation and shared-block alternating reads");
 }
 
 int main(int argc, char** argv)

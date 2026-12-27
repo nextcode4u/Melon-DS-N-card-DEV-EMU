@@ -20,6 +20,10 @@ public:
     static std::unique_ptr<NCard> Open(const char* image, uint32_t id, const char* journal=nullptr);
     static std::unique_ptr<NCard> FromEnv();
     void Reset();
+    static unsigned RetailSize(const char* code);
+    bool HasRetailSave(const char* code) const;
+    bool ImportRetail(const char* code,const Byte* src,unsigned length);
+    bool ExportRetail(const char* code,Byte* dst,unsigned length) const;
     static constexpr unsigned MaxState = 256 * 1024 * 1024;
     std::vector<Byte> Snapshot();
     std::unique_ptr<NCard> Restore(const std::vector<Byte>& bytes);
@@ -84,6 +88,14 @@ private:
     uint64_t programAttempts=0, eraseAttempts=0;
     void TraceFault(const char *operation);
     bool trace=false, window=false, failed=false, selected=false, wel=false, ioError=false;
+    struct Retail {
+        unsigned slot=0,window=0,address=0,used=0;
+        bool enabled=false;
+        std::array<Byte,Main> buffer{};
+    } retail;
+    void SelectRetail();
+    bool ReadRetail(unsigned slot,unsigned offset,Byte* dst,unsigned length) const;
+    int RetailStart(const Byte*,Byte*,unsigned);
     NCard()=default;
     const Page* Load(uint32_t page);
     bool MountLog(const char* path);

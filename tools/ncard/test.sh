@@ -14,3 +14,5 @@ truncate -s $((1048576*2112)) "$tmp/large.bin"
 truncate -s $((524288*2112)) "$tmp/sunny.bin"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/profiles" profiles.cpp ../../src/NCard.cpp
 "$tmp/profiles" "$tmp/large.bin" "$tmp/sunny.bin"
+bash "$PWD/retail-test.sh"
+python3 trace-test.py
