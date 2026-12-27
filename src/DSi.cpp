@@ -733,6 +733,9 @@ void DSi::SetupDirectBoot()
     {
         SCFG_EXT[0] = 0x8307F100;
         SCFG_EXT[1] = 0x93FBFB06;
+        // Explicit N-Card lab profile with a mounted virtual DSi SD.
+        if (std::getenv("MELONDS_NCARD") && SDMMC.GetSDCard() && std::getenv("MELONDS_NCARD_LAB_SD"))
+            SCFG_EXT[1] |= 1u << 18;
     }
 
     ARM9.CP15Write(0x100, 0x00056078);
