@@ -27,6 +27,7 @@ public:
     std::string Branch() const { return branch; }
     // Advance independently of polling, including while the CPUs sleep.
     void Advance(uint64_t now);
+    void LogActivity(unsigned frame) const noexcept;
     bool InHandoff() const noexcept { return handoff; }
 
     // -1 delegates to the ordinary cartridge; 0 reads, 1 writes.
@@ -88,6 +89,7 @@ private:
     bool MountLog(const char* path);
     bool Append(uint32_t key,const Byte* p,unsigned n);
     void Mutation(uint32_t key,const Byte* p,unsigned n);
+    void Unhandled(const Byte* cmd, unsigned length, const char* reason);
     void Nand(const Byte* cmd);
     bool MapRead(uint32_t addr,Byte* out,unsigned n);
 };

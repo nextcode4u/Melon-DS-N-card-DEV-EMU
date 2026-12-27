@@ -1093,6 +1093,8 @@ u32 NDS::RunFrame()
         std::getenv("MELONDS_NCARD_TRACE"))
         std::fprintf(stderr, "NCard: frame %u ARM9=%08x ARM7=%08x sync=%04x/%04x handoff=%08x\n",
                      NumFrames, ARM9.R[15], ARM7.R[15], IPCSync9, IPCSync7, ARM9Read32(0x027ffe60));
+    if (NDSCartSlot.HasNCard() && NumFrames%60==0 && std::getenv("MELONDS_NCARD_ACTIVITY"))
+        NDSCartSlot.LogNCardActivity(NumFrames);
     if (GBACartSlot.WriterActive() && NDSCartSlot.HasNCard()) GBACartSlot.WriterFrame();
     NumFrames++;
     if (LagFrameFlag)

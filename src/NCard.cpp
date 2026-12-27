@@ -383,6 +383,26 @@ void NCard::CancelPending()
     timedWrite = false;
 }
 
+void NCard::Unhandled(const Byte* cmd, unsigned length, const char* reason)
+{
+    ++Unknown;
+    if (!trace || (Unknown>16 && (Unknown & (Unknown-1)))) return;
+    // Avoid logging save payloads. Include only control bytes and state.
+    std::fprintf(stderr,"NCard: unhandled %02x sub=%02x len=%u reason=%s chip=%08x addr=%08x "
+                        "map=%06x pending=%06x row=%x col=%x mode=%u command=%llu count=%llu\n",
+                 cmd[0],cmd[1],length,reason,chip,cmd[0]==0xb7 ? be(cmd+1) : 0u,
+                 map,pending,row,col,unsigned(mode),
+                 (unsigned long long)Commands,(unsigned long long)Unknown);
+}
+
+void NCard::LogActivity(unsigned frame) const noexcept
+{
+    std::fprintf(stderr,"NCard: activity %u map=%06x commands=%llu mapped=%llu writes=%llu "
+                        "unknown=%llu early=%llu\n",frame,map,(unsigned long long)Commands,
+                 (unsigned long long)Mapped,(unsigned long long)SaveWrites,
+                 (unsigned long long)Unknown,(unsigned long long)EarlyCommands);
+}
+
 void NCard::Nand(const Byte *cmd)
 {
     const uint32_t param = le(cmd + 2);
@@ -414,7 +434,7 @@ void NCard::Nand(const Byte *cmd)
     case 0x61:
         break;
     default:
-        ++Unknown;
+        Unhandled(cmd, 0, "nand-op");
         return;
     }
     switch (cmd[2])
@@ -516,7 +536,7 @@ void NCard::Nand(const Byte *cmd)
         break;
     }
     default:
-        ++Unknown;
+        Unhandled(cmd, 0, "nand-command");
         mode = Mode::Idle;
         failed = true;
     }
@@ -722,7 +742,7 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
             col += n;
         }
         else
-            ++Unknown;
+            Unhandled(cmd, n, "read-state");
         return 0;
     case 0xc2:
         std::memset(data, 0x80, n);
@@ -781,7 +801,7 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
         case 0x10:
             break;
         default:
-            ++Unknown;
+            Unhandled(cmd, n, "selector");
         }
         break;
     case 0x00:
@@ -816,7 +836,7 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
             std::fprintf(stderr, "NCard: B7 %08x length %u slot %x\n", addr, n, map);
         if (!MapRead(addr, data, n))
         {
-            ++Unknown;
+            Unhandled(cmd, n, "map-read");
             std::memset(data, 255, n);
         }
         return 0;
@@ -827,9 +847,7 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
         handoff = false;
         break;
     default:
-        if (trace && Unknown < 16)
-            std::fprintf(stderr, "NCard: unhandled %02x %08x len=%u\n", cmd[0], addr, n);
-        ++Unknown;
+        Unhandled(cmd,n,"opcode");
         return -1;
     }
     if (n == 4)

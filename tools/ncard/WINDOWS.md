@@ -1,4 +1,6 @@
-# N-Card Lab 18 for Windows x64
+# N-Card Lab 19 for Windows x64
+
+See [Lab 19](LAB19.md) for guest diagnostics and save replay.
 
 See [Lab 18](LAB18.md) for the 2 GiB profile, measured aliases and benchmark.
 See [Lab 16](LAB16.md) for Action Replay testing and the compatibility suite.

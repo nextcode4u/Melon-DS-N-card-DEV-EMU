@@ -700,6 +700,11 @@ void NDSCartSlot::AdvanceNCard(u64 now) noexcept
     if (NCardDevice) NCardDevice->Advance(now);
 }
 
+void NDSCartSlot::LogNCardActivity(unsigned frame) const noexcept
+{
+    if (NCardDevice) NCardDevice->LogActivity(frame);
+}
+
 bool NDSCartSlot::NCardHandoff() const noexcept
 {
     return NCardDevice && NCardDevice->InHandoff() && std::getenv("MELONDS_NCARD_BOOT");

@@ -1,5 +1,7 @@
 # N-Card development kit for melonDS 1.1
 
+**Lab 19** adds [guest diagnostics and automated story replay](LAB19.md).
+
 **Lab 18** adds [hardware alias samples, switch timing and FAT12 seeding](LAB18.md).
 
 **Lab 16** adds [frame-based input replay, save-bank setup and automated compatibility checks](LAB16.md).
