@@ -16,3 +16,5 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/profiles" profiles.cpp ../../s
 "$tmp/profiles" "$tmp/large.bin" "$tmp/sunny.bin"
 bash "$PWD/retail-test.sh"
 python3 trace-test.py
+python3 map-report-test.py
+bash map-check-test.sh

@@ -1,4 +1,6 @@
-# N-Card Lab 20 for Windows x64
+# N-Card Lab 21 for Windows x64
+
+See [Lab 21](LAB21.md) for overlay preparation, verification and map timing.
 
 See [Lab 20](LAB20.md) for virtual cartridge NAND saves, export and dual maps.
 

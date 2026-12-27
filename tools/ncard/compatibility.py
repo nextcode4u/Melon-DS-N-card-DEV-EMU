@@ -43,6 +43,7 @@ def run(config, output, groups):
         add('capacity-preview', menu, sys.executable, 'tests/sdk5-save-review.py')
         add('switch-faults', menu, sys.executable, 'dual/test-faults.py')
         add('switch-metrics', here, sys.executable, 'benchmark/test.py')
+        add('data-overlay', menu, sys.executable, 'tests/xov.py')
         add('fat-seeding', here, 'bash', 'seed-test.sh')
     if 'library' in groups:
         options=[]
