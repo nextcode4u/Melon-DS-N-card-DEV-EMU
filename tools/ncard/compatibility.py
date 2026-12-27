@@ -44,6 +44,11 @@ def run(config, output, groups):
         add('switch-faults', menu, sys.executable, 'dual/test-faults.py')
         add('switch-metrics', here, sys.executable, 'benchmark/test.py')
         add('data-overlay', menu, sys.executable, 'tests/xov.py')
+        add('compiled-overlay', menu, sys.executable, 'tests/auto-xov.py')
+        add('native-save-evidence', menu, sys.executable, 'tests/native-save-evidence.py')
+        add('save-defaults', menu, sys.executable, 'tests/savetype-audit.py')
+        add('kit-links', nrio, sys.executable, 'tests/kit-links.py')
+        add('map-report', here, sys.executable, 'map-report-test.py')
         add('fat-seeding', here, 'bash', 'seed-test.sh')
     if 'library' in groups:
         options=[]

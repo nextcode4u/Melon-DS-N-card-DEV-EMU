@@ -24,7 +24,8 @@ for stage in favorite restart report;do
     xvfb-run -a bash -eu -c '
         "$1/dsi.sh" "$2" "$3" >"$2/$4.log" 2>&1 &
         pid=$!
-        trap "kill -KILL $pid 2>/dev/null || true" EXIT
+        # Reap the guest before the next process opens its locked cartridge journal.
+        trap "kill -KILL $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
         wait_frame(){
             for i in {1..600}; do
                 if grep -qs "NCard: frame $1 " "$2"; then return 0;fi

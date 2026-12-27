@@ -19,7 +19,8 @@ sha256sum "$dir/nand.bin" > "$dir/base.check"
 xvfb-run -a bash -eu -c '
     "$1/run.sh" "$2" "$3" >"$2/snapshot.log" 2>&1 &
     pid=$!
-    trap "kill -KILL $pid 2>/dev/null || true" EXIT
+    # Reap the guest before the next process opens its locked cartridge journal.
+    trap "kill -KILL $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
     log="$2/snapshot.log"
     wait_for() {
         local end=$((SECONDS+150))

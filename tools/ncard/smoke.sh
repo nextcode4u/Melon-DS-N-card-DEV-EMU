@@ -22,7 +22,8 @@ for pass in first second; do
     xvfb-run -a -s '-screen 0 680x620x24' bash -eu -c '
         "$1/run.sh" "$2" "$3" >"$2/$4.log" 2>&1 &
         pid=$!
-        trap "kill $pid 2>/dev/null || true" EXIT
+        # Reap the guest before the next process opens its locked cartridge journal.
+        trap "kill $pid 2>/dev/null || true; wait $pid 2>/dev/null || true" EXIT
         # Both XuluDisk and XuluMenu send the browser setup on cold boot.
         for ((i=0;i<600;i++)); do
             if [[ $(grep -c "c1 10cf0000" "$2/$4.log" || :) -ge 2 ]] && grep -q "NCard: frame 300 " "$2/$4.log"; then break; fi
