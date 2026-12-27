@@ -20,18 +20,35 @@ xvfb-run -a bash -eu -c '
     "$1/run.sh" "$2" "$3" >"$2/snapshot.log" 2>&1 &
     pid=$!
     trap "kill -KILL $pid 2>/dev/null || true" EXIT
-    for i in {1..600}; do
-        grep -q "NCard: frame 300 " "$2/snapshot.log" && break
-        kill -0 "$pid"
-        sleep .2
-    done
-    win=$(xdotool search --onlyvisible --name melonDS | head -1)
+    log="$2/snapshot.log"
+    wait_for() {
+        local end=$((SECONDS+150))
+        until "$@"; do
+            if (( SECONDS >= end )) || ! kill -0 "$pid" 2>/dev/null; then
+                echo "Guest stopped or timed out waiting for $*" >&2
+                tail -12 "$log" >&2
+                return 1
+            fi
+            sleep .2
+        done
+    }
+    progressed() {
+        [[ $(grep -c "NCard: frame " "$log") -ge $1 ]]
+    }
+    wait_for grep -qs "NCard: frame 300 " "$log"
+    win=$(xdotool search --onlyvisible --name melonDS|head -1)
     xdotool windowfocus "$win"
-    sleep 1
-    for k in shift+F1 Down a Down y F1; do
-        xdotool keydown "$k"; sleep .16; xdotool keyup "$k"; sleep 1
+    # Snapshot serialization and NAND identification can pause the guest.
+    # Wait for the file and two new heartbeat lines before sending inputs.
+    xdotool key shift+F1
+    wait_for test -s "$2/profile/launcher.ml1"
+    wait_for progressed $(( $(grep -c "NCard: frame " "$log") + 2 ))
+    for k in Down a Down y; do
+        xdotool keydown "$k"; sleep .16; xdotool keyup "$k"
+        wait_for progressed $(( $(grep -c "NCard: frame " "$log") + 2 ))
     done
-    grep -q "restored into" "$2/snapshot.log"
+    xdotool key F1
+    wait_for grep -q "restored into" "$log"
     import -window "$win" "$2/restore.png"
 ' _ "$here" "$dir" "$disk"
 g++ -std=c++17 -O2 "$here/export.cpp" "$here/../../src/NCard.cpp" -o "$dir/export"
