@@ -1,4 +1,4 @@
-// Seed a fresh synthetic FAT16 volume without external filesystem tools.
+// Seed a fresh synthetic FAT12 or FAT16 volume without external filesystem tools.
 #include <ctype.h>
 static unsigned word16(const unsigned char *p) { return p[0] + 256 * p[1]; }
 static void entry(unsigned char *e, const char *name, unsigned attributes, unsigned start, unsigned size)
@@ -20,10 +20,15 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         return false;
     unsigned reserved = word16(boot + 14), len = word16(boot + 22), root = reserved + len * 2,
              first = root + 32;
+    if (first>=count) return false;
     unsigned max = (count - first) / 64 + 2, next = 2;
-    if (files <= 0 || files >= 511 || max < 4087 || max >= 65527 || max > len * 256)
+    bool fat12=max<4087;
+    unsigned bytes=fat12 ? (3*max+1)/2 : max*2;
+    if (files<=0 || files>=511 || max<5 || max>=65527 || bytes>len*512)
         return false;
-    uint16_t *links = calloc(len, 512);
+    // Do not allocate reserved cluster numbers near the FAT12 boundary.
+    if (fat12 && max>0xff0) max=0xff0;
+    uint16_t *links = calloc(max, sizeof *links);
     if (!links)
         return false;
     links[0] = 0xfff8;
@@ -111,10 +116,25 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         fprintf(stderr, "Use unique DOS 8.3 names. Invalid or duplicate: %s\n", path);
         goto fail;
     }
+    unsigned char *packed=calloc(len,512);
+    if (!packed) goto fail;
+    for (unsigned i=0; i<next; ++i)
+    {
+        unsigned offset=fat12 ? i+i/2 : 2*i;
+        unsigned value=links[i];
+        if (fat12 && (i&1)) {
+            packed[offset]|=(value&15)<<4;
+            packed[offset+1]=value>>4;
+        } else {
+            packed[offset]=value;
+            packed[offset+1]=fat12 ? (value>>8)&15 : value>>8;
+        }
+    }
     bool ok = (!(stock || cheats) || write_sectors(out, first, 1, sys)) &&
-              write_sectors(out, reserved, len, (unsigned char *)links) &&
-              write_sectors(out, reserved + len, len, (unsigned char *)links) &&
+              write_sectors(out, reserved, len, packed) &&
+              write_sectors(out, reserved + len, len, packed) &&
               write_sectors(out, root, 32, dir);
+    free(packed);
     free(links);
     return ok;
 fail:

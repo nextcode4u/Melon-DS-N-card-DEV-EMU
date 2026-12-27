@@ -751,6 +751,17 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
             break;
         case 8:
             pending = addr & 0xffffff;
+            // MapProbe9 on 2555D5EC returned the same low data at these
+            // shifted selections. Do not extrapolate to other blocks or IDs.
+            if (chip==0x2555d5ec && pending>=0x300000)
+            {
+                switch (pending-0x300000)
+                {
+                case 4: case 32: case 256: case 2048: case 4096: case 8192: case 16384:
+                    pending=0x300000;
+                    break;
+                }
+            }
             break;
         case 9:
             if (pending && !(pending % 0x4000))

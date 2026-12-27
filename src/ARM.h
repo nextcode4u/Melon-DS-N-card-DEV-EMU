@@ -25,6 +25,7 @@
 #include "types.h"
 #include "MemRegion.h"
 #include "MemConstants.h"
+#include "NCardBench.h"
 
 #ifdef GDBSTUB_ENABLED
 #include "debug/GdbStub.h"
@@ -234,6 +235,7 @@ class ARMv5 : public ARM
 public:
     ARMv5(melonDS::NDS& nds, std::optional<GDBArgs> gdb, bool jit);
     ~ARMv5();
+    NCardBench NCardTiming;
 
     void Reset() override;
 

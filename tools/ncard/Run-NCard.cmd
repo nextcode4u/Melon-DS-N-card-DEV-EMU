@@ -21,6 +21,10 @@ set "NC_REMAP="
 set "NC_MIB=256"
 set "NC_PAGES=128"
 set "NC_ID=0x2514daec"
+if "%NC_LAB_2G%"=="1" (
+    set "NC_MIB=2048"
+    set "NC_ID=0x2555d5ec"
+)
 if not exist block0 goto generate
 if not exist block0\main.bin goto needpair
 if not exist block0\spare.bin goto needpair

@@ -97,9 +97,45 @@ static void writes(const char* path, unsigned id, bool calibrated)
     }
     assert(bus.dev->Programs==101 && bus.dev->Erases==101 && !bus.dev->EarlyCommands);
 }
+static void mapProbe(const char *path, unsigned id)
+{
+    Bus bus{NCard::Open(path,id)};
+    assert(bus.dev);
+    Byte page[2048], spare[64];
+    memset(spare,255,sizeof spare);
+    for(unsigned at : {0x300000u,0x800000u}) bus.erase(at/2048);
+    for(unsigned i=0;i<3;i++) {
+        unsigned slot=0x300000+(i==1?0x4000:i*0x10000);
+        unsigned target=0x800000+i*0x4000;
+        memset(page,255,sizeof page);
+        for(unsigned j=0;j<4;j++) page[8+j]=Byte(target>>(8*j));
+        bus.programRecord(slot/2048,page,spare);
+        memset(page,0x41+i,sizeof page);
+        bus.programRecord(target/2048,page,spare);
+    }
+    auto read=[&](unsigned slot,unsigned expected) {
+        for(unsigned value:{0x07000000u,0x08000000u|slot,0x09000000u,0x0fb40000u})
+            bus.control(value);
+        Byte cmd[8]={0xb7,0,0,0x80,0};
+        assert(bus.dev->Start(cmd,bus.buf,512)==0);
+        for(Byte v:bus.buf) assert(v==expected);
+    };
+    read(0x300000,0x41);
+    for(unsigned delta:{4,32,256,2048,4096,8192,16384})
+        read(0x300000+delta,delta==16384 && id!=0x2555d5ec?0x42:0x41);
+    for(unsigned i=0;i<32;i++) {
+        read(0x320000,0x43);
+        read(0x300000,0x41);
+    }
+    assert(bus.dev->Unknown==0);
+    puts("PASS seven MapProbe9 aliases, chip isolation and shared-block alternating reads");
+}
+
 int main(int argc, char** argv)
 {
     assert(argc == 3);
+    mapProbe(argv[1],0x2555d5ec);
+    mapProbe(argv[1],0xa555d5ec);
     spread(argv[1]);
     // Query all 101 positions on each clock, then check the quantiles.
     Bus measured{NCard::Open(argv[1],0x2555d5ec)};

@@ -14,7 +14,9 @@ HERE = Path(__file__).resolve().parent
 def run(config, output, groups):
     settings = json.loads(config.read_text())
     if not groups:
-        groups = ['release', 'software', 'action-replay', 'writeback']
+        groups = ['release', 'software', 'action-replay', 'writeback', 'integration']
+        if 'library_dir' in settings:
+            groups.append('library')
         if 'safe' in settings:
             groups.append('recovery')
     def path(name):
@@ -32,6 +34,25 @@ def run(config, output, groups):
     def add(name, cwd, *cmd):
         jobs.append((name, cwd, cmd))
 
+    if 'integration' in groups:
+        nrio = path('nrio')
+        add('driver-sync', nrio, sys.executable, 'tests/shared-driver.py')
+        add('packaged-launchers', nrio, sys.executable, 'tests/xulu-retail.py')
+        add('library-report', nrio, 'sh', 'tests/library-report.sh')
+        add('selector-review', menu, sys.executable, 'tests/library-review.py')
+        add('capacity-preview', menu, sys.executable, 'tests/sdk5-save-review.py')
+        add('switch-faults', menu, sys.executable, 'dual/test-faults.py')
+        add('switch-metrics', here, sys.executable, 'benchmark/test.py')
+        add('fat-seeding', here, 'bash', 'seed-test.sh')
+    if 'library' in groups:
+        options=[]
+        for name, flag in [('library_db','--database'), ('references','--references')]:
+            if name in settings:
+                options.extend([flag,path(name)])
+        checker=output/'sdk5-audit'
+        add('build-checker', menu, 'cc','-std=c11','-O2','tools/sdk5-audit.c','-o',checker)
+        add('library-matrix', menu, sys.executable, 'tools/library_matrix.py',
+            path('library_dir'),output/'library.csv','--audit',checker,'--linked',*options)
     if 'software' in groups:
         py = sys.executable
         nrio = path('nrio')
@@ -88,7 +109,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path)
     parser.add_argument('output', type=Path)
-    parser.add_argument('--group', choices=['software','action-replay','writeback','release','recovery'],
+    parser.add_argument('--group', choices=['software','action-replay','writeback','release','recovery','integration','library'],
                         action='append', help='Only run this group. Repeatable.')
     args = parser.parse_args()
     sys.exit(run(args.config.resolve(), args.output.resolve(), args.group))

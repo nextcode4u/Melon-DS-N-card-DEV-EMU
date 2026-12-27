@@ -203,6 +203,7 @@ void ARM::Reset()
 
 void ARMv5::Reset()
 {
+    NCardTiming.target=0;
     PU_Map = PU_PrivMap;
 
     ARM::Reset();
@@ -271,6 +272,7 @@ void ARM::DoSavestate(Savestate* file)
 
 void ARMv5::DoSavestate(Savestate* file)
 {
+    NCardTiming.target=0;
     ARM::DoSavestate(file);
     CP15DoSavestate(file);
 }
@@ -293,6 +295,7 @@ void ARM::SetupCodeMem(u32 addr)
 
 void ARMv5::JumpTo(u32 addr, bool restorecpsr)
 {
+    if (NCardTiming.issue) NCardTiming.Observe(NDS,addr,R);
     if (restorecpsr)
     {
         RestoreCPSR();
