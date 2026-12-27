@@ -2,6 +2,7 @@
 setlocal
 cd /d "%~dp0"
 set "MELONDS_NCARD_DSI=1"
+set "MELONDS_NCARD_LAB_SD=1"
 set "MELONDS_NCARD_USB="
 set "MELONDS_NCARD_USB_TEST="
 set "MELONDS_NCARD_BOOT="

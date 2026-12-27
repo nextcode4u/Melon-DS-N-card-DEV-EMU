@@ -14,6 +14,7 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
 {
     unsigned char boot[512], dir[16384] = {0}, buf[32768];
     const char *stock = getenv("NC_BANKS");
+    const char *cheats = getenv("NC_CHEATS");
     rewind(out);
     if (fread(boot, 1, 512, out) != 512 || boot[13] != 64 || boot[16] != 2 || word16(boot + 17) != 512)
         return false;
@@ -29,11 +30,16 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
     links[1] = 0xffff;
     entry(dir, (const char *)boot + 43, 8, 0, 0);
     unsigned char sys[512] = {0};
-    if (stock)
+    if (stock || cheats)
     {
         entry(dir + 32 * (files + 1), "DSYSTEM    ", 16, 2, 0);
         entry(sys, ".          ", 16, 2, 0);
         entry(sys + 32, "..         ", 16, 0, 0);
+        links[2] = 0xffff;
+        next = 3;
+    }
+    if (stock)
+    {
         entry(sys + 96, "SAVETYPESDB", 32, 3, 16);
         unsigned char db[512] = {1, 0xab, 0xef, 0xfe, 0, 0, 0x40, 0, 2, 0xab, 0xef, 0xfe, 0, 0, 0x44, 0};
         links[2] = links[3] = 0xffff;
@@ -41,11 +47,12 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         if (!write_sectors(out, first + 64, 1, db))
             goto fail;
     }
-    for (int n = stock ? -1 : 0; n < files; n++)
+    for (int n = cheats ? -2 : (stock ? -1 : 0); n < files; n++)
     {
-        const char *path = n < 0 ? stock : paths[n];
-        const char *name = n < 0 ? "XMENU.BAK" : n ? path : "XMENU.DAT";
-        unsigned char *e = n < 0 ? sys + 64 : dir + 32 * (n + 1);
+        if (n == -1 && !stock) continue;
+        const char *path = n == -2 ? cheats : n < 0 ? stock : paths[n];
+        const char *name = n == -2 ? "USRCHEAT.DAT" : n < 0 ? "XMENU.BAK" : n ? path : "XMENU.DAT";
+        unsigned char *e = n == -2 ? sys + (stock ? 128 : 64) : n < 0 ? sys + 64 : dir + 32 * (n + 1);
         for (const char *c = name; *c; c++)
             if (*c == '/' || *c == '\\')
                 name = c + 1;
@@ -104,7 +111,7 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         fprintf(stderr, "Use unique DOS 8.3 names. Invalid or duplicate: %s\n", path);
         goto fail;
     }
-    bool ok = (!stock || write_sectors(out, first, 1, sys)) &&
+    bool ok = (!(stock || cheats) || write_sectors(out, first, 1, sys)) &&
               write_sectors(out, reserved, len, (unsigned char *)links) &&
               write_sectors(out, reserved + len, len, (unsigned char *)links) &&
               write_sectors(out, root, 32, dir);

@@ -1,4 +1,4 @@
-# N-Card Lab 16 for Windows x64
+# N-Card Lab 17 for Windows x64
 
 See [Lab 16](LAB16.md) for Action Replay testing and the compatibility suite.
 
@@ -13,8 +13,10 @@ After the first setup, Test-USB.cmd runs both simulated writers. See LAB12.md
 for the controls, branch selection and test limits.
 
 1. Extract the ZIP to a writable folder. Allow 550 MiB for the default or 2.2 GiB for Sunny Flash. A 2 GiB profile requires about 4.3 GiB of free space.
-2. Place your copies of xmenu.dat (XuluMenu) and XuluDisk.nds beside Run-NCard.cmd.
-3. Double-click Run-NCard.cmd. The first run builds a virtual cart (256 MiB by default), writes the XuluDisk image into the virtual overlay, verifies it through the secondary map, then starts the emulated ARM9/ARM7 boot guest. Later runs reuse the same cart. An empty file list is normal with only the menu installed.
+2. The release kit includes xmenu.dat, XuluDisk.nds and xulumenu.dsi. Keep these beside Run-NCard.cmd.
+3. To create a 1 GiB cart instead, use Run-1GiB.cmd on first setup. Otherwise double-click Run-NCard.cmd. The first run builds a virtual cart (256 MiB by default), writes the XuluDisk image into the virtual overlay, verifies it through the secondary map, then starts the emulated ARM9/ARM7 boot guest. Later runs reuse the same cart. An empty file list is normal with only the menu installed.
+
+On first setup, either script can copy a local usercheat.dat or usrcheat.dat into DSYSTEM as USRCHEAT.DAT. The first spelling takes priority. The optional block0 backup.info profile overrides the default size. Run-DSi.cmd enables virtual SD access for lab direct boot.
 
 To add local files on the first run, use a command prompt in the extracted folder.
 For example, use `Run-NCard.cmd C:\Test\DEMO.NDS`. Supply only trusted local files.
