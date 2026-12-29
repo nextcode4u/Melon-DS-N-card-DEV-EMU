@@ -110,4 +110,5 @@ int main(int argc, char **argv)
             assert(std::fputc(buf[i], ram) != EOF);
     }
     assert(!std::fclose(ram));
+    return 0;
 }

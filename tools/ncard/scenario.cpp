@@ -105,4 +105,5 @@ int main(int argc, char **argv)
     if (!NCard::Open(base.string().c_str(), id, path.c_str()))
         return 7;
     std::printf("%s\n", path.c_str());
+    return 0;
 }

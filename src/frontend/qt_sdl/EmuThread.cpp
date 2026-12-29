@@ -27,6 +27,7 @@
 #include <algorithm>
 
 #include <SDL2/SDL.h>
+#include <QCoreApplication>
 
 #include "main.h"
 
@@ -107,6 +108,11 @@ void EmuThread::run()
 {
     Config::Table& globalCfg = emuInstance->getGlobalConfig();
     u32 mainScreenPos[3];
+#ifdef NCARD_LAB
+    unsigned usbFrames=0;
+    const bool usbTest=qEnvironmentVariableIsSet("MELONDS_LAB_SESSION") &&
+                       qEnvironmentVariableIsSet("MELONDS_NCARD_USB_TEST");
+#endif
 
     //emuInstance->updateConsole();
     // No carts are inserted when melonDS first boots
@@ -309,6 +315,15 @@ void EmuThread::run()
             else
             {
                 nlines = emuInstance->nds->RunFrame();
+#ifdef NCARD_LAB
+                const bool readerError=emuInstance->nds->NDSCartSlot.NCardReaderFailed();
+                bool passed=usbTest && emuInstance->nds->GBACartSlot.WriterPassed();
+                if (readerError || passed || (usbTest && ++usbFrames==600)) {
+                    const int code=readerError?9:passed?43:8;
+                    emuStatus=emuStatus_Paused;
+                    QMetaObject::invokeMethod(QCoreApplication::instance(),[code]{QCoreApplication::exit(code);},Qt::QueuedConnection);
+                }
+#endif
             }
 
             if (emuInstance->ndsSave)

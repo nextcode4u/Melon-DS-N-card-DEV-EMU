@@ -188,4 +188,5 @@ int main(int argc, char **argv)
         return output_error(argv[5]);
     if (window) fclose(window);
     fclose(fat);
+    return 0;
 }

@@ -17,6 +17,7 @@
 */
 
 #include <string.h>
+#include <cstdlib>
 #include <dirent.h>
 #include <inttypes.h>
 #include <vector>
@@ -1066,6 +1067,16 @@ bool FATStorage::Load(const std::string& filename, u64 size, const std::optional
         }
     }
 
+    // A lab session must never silently reformat a previously used SD.
+    if (!isnew && needformat && std::getenv("MELONDS_LAB_SESSION"))
+    {
+        f_unmount("0:");
+        ff_disk_close();
+        CloseFile(File);
+        File=nullptr;
+        FileSize=0;
+        return false;
+    }
     if (needformat)
     {
         FileSize = size;

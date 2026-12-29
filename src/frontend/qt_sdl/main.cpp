@@ -17,6 +17,7 @@
 */
 
 #include <stdlib.h>
+#include <QMenuBar>
 #include <time.h>
 #include <stdio.h>
 #include <string.h>
@@ -65,6 +66,9 @@
 #include "Net_PCap.h"
 #include "Net_Slirp.h"
 
+#ifdef NCARD_LAB
+#include "NCardLab.h"
+#endif
 using namespace melonDS;
 
 QString* systemThemeName;
@@ -319,6 +323,10 @@ int main(int argc, char** argv)
     std::signal(SIGTERM, signalHandler);
 #endif
 
+#ifdef NCARD_LAB
+    if (argc>=3 && !strcmp(argv[1],"--ncard-tool"))
+        return NCardLab::worker(argc-2,argv+2);
+#endif
     printf("melonDS " MELONDS_VERSION "\n");
     printf(MELONDS_URL "\n");
 
@@ -328,6 +336,13 @@ int main(int argc, char** argv)
 
     MelonApplication melon(argc, argv);
     pathInit();
+#ifdef NCARD_LAB
+    const bool labSession=qEnvironmentVariableIsSet("MELONDS_LAB_SESSION");
+    if (labSession) {
+        emuDirectory=QDir::current().absoluteFilePath(".melonDS-lab");
+        if (!QDir().mkpath(emuDirectory)) return 3;
+    }
+#endif
 
     CLI::CommandLineOptions* options = CLI::ManageArgs(melon);
 
@@ -368,6 +383,34 @@ int main(int argc, char** argv)
                               "melonDS",
                               "Unable to write to config.\nPlease check the write permissions of the folder you placed melonDS in.");
 
+#ifdef NCARD_LAB
+    if (labSession) {
+        auto config=Config::GetGlobalTable();
+        const bool twl=qEnvironmentVariableIsSet("MELONDS_NCARD_DSI");
+        auto keys=Config::GetLocalTable(0).GetTable("Keyboard");
+        // Lab sessions have a private profile. Seed only unconfigured controls.
+        if (keys.GetInt("A")==-1 && keys.GetInt("B")==-1 && keys.GetInt("Start")==-1) {
+            for (char button:std::string("ABXYLR")) keys.SetInt(std::string(1,button),button);
+            keys.SetInt("Select",Qt::Key_S);
+            keys.SetInt("Start",Qt::Key_T);
+            keys.SetInt("Up",Qt::Key_Up);
+            keys.SetInt("Down",Qt::Key_Down);
+            keys.SetInt("Left",Qt::Key_Left);
+            keys.SetInt("Right",Qt::Key_Right);
+        }
+        if (qEnvironmentVariableIsSet("MELONDS_NCARD_USB_TEST")) config.SetBool("PauseLostFocus",false);
+        config.SetInt("Emu.ConsoleType",twl?1:0);
+        config.SetBool("Emu.DirectBoot",true);
+        config.SetBool("Emu.ExternalBIOSEnable",false);
+        config.SetBool("DSi.ExternalBIOSEnable",false);
+        config.SetString("DSi.NANDPath","");
+        config.SetBool("DLDI.Enable",false);
+        config.SetBool("DSi.SD.Enable",twl);
+        config.SetBool("DSi.SD.FolderSync",false);
+        config.SetBool("DSi.SD.ReadOnly",false);
+        config.SetQString("DSi.SD.ImagePath",QDir::current().absoluteFilePath(qEnvironmentVariable("MELONDS_LAB_SD_PATH")));
+    }
+#endif
     camStarted[0] = false;
     camStarted[1] = false;
     camManager[0] = new CameraManager(0, 640, 480, true);
@@ -418,7 +461,19 @@ int main(int argc, char** argv)
 
         if (memberSyntaxUsed) printf("Warning: use the a.zip|b.nds format at your own risk!\n");
 
-        win->preloadROMs(dsfile, gbafile, options->boot);
+        const bool loaded=win->preloadROMs(dsfile, gbafile, options->boot);
+#ifdef NCARD_LAB
+        if (labSession && !loaded) {
+            win->close();
+            return 4;
+        }
+        if (labSession && qEnvironmentVariableIsSet("MELONDS_LAB_WRITE")) {
+            win->setAcceptDrops(false);
+            win->menuBar()->setEnabled(false);
+        }
+#else
+        (void)loaded;
+#endif
 
         if (options->fullscreen)
             win->toggleFullscreen();

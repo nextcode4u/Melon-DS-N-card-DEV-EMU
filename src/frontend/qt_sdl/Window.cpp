@@ -75,6 +75,9 @@
 #include "Window.h"
 #include "AboutDialog.h"
 
+#ifdef NCARD_LAB
+#include "NCardLab.h"
+#endif
 using namespace melonDS;
 
 
@@ -363,6 +366,10 @@ MainWindow::MainWindow(int id, EmuInstance* inst, QWidget* parent) :
             actQuit->setShortcut(QKeySequence(QKeySequence::StandardKey::Quit));
         }
         {
+#ifdef NCARD_LAB
+            if (!qEnvironmentVariableIsSet("MELONDS_LAB_SESSION"))
+                NCardLab::addMenu(menubar,this);
+#endif
             QMenu * menu = menubar->addMenu("System");
 
             actPause = menu->addAction("Pause");
@@ -780,6 +787,15 @@ void MainWindow::saveEnabled(bool enabled)
 
 void MainWindow::closeEvent(QCloseEvent* event)
 {
+#ifdef NCARD_LAB
+    if (qEnvironmentVariableIsSet("MELONDS_LAB_WRITE") &&
+        QMessageBox::warning(this,"Physical cartridge",
+        "Interrupting a write can damage the cartridge. Is nrioTool idle and ready to close?",
+        QMessageBox::Yes|QMessageBox::No,QMessageBox::No)!=QMessageBox::Yes) {
+        event->ignore();
+        return;
+    }
+#endif
     if (emuInstance)
     {
         if (windowID == 0)
@@ -2150,6 +2166,10 @@ void MainWindow::onTitleUpdate(QString title)
         title = prefix + title;
     }
 
+#ifdef NCARD_LAB
+    const QString session=qEnvironmentVariable("MELONDS_LAB_SESSION");
+    if (!session.isEmpty()) title=session+" | "+title;
+#endif
     setWindowTitle(title);
 }
 

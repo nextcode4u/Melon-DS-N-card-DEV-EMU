@@ -160,6 +160,7 @@ int main(int argc, char **argv)
     if (fwrite(result.data(), 1, bytes, out) != bytes || fclose(out))
         return output_error(argv[5]);
     puts("PASS firmware allocation, cold secondary map and B7 payload verification");
+    return 0;
 }
 
 #endif

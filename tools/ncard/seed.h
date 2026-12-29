@@ -61,6 +61,14 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         for (const char *c = name; *c; c++)
             if (*c == '/' || *c == '\\')
                 name = c + 1;
+#ifdef NCARD_LAB
+        if (n>0) {
+            char key[32];
+            snprintf(key,sizeof key,"NC_ALIAS_%d",n);
+            const char* alias=getenv(key);
+            if (alias && *alias) name=alias;
+        }
+#endif
         char shortname[11];
         memset(shortname, ' ', 11);
         const char *dot = strchr(name, '.');

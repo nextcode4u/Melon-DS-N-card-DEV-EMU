@@ -93,6 +93,7 @@ fix_interface_includes(PkgConfig::SDL2 PkgConfig::LibArchive)
 add_compile_definitions(ARCHIVE_SUPPORT_ENABLED)
 
 add_executable(melonDS ${SOURCES_QT_SDL})
+include(NCardLab.cmake)
 
 add_subdirectory("../../net"
     ${CMAKE_BINARY_DIR}/net)
@@ -108,7 +109,7 @@ if (WIN32)
         ../glad/glad_wgl.c
     )
 
-    if (MINGW AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
+    if (MINGW AND USE_QT6 AND CMAKE_HOST_SYSTEM_NAME STREQUAL "Linux")
         set_property(TARGET melonDS PROPERTY AUTORCC_OPTIONS "--no-zstd")
     endif()
 

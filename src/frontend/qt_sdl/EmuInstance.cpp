@@ -1136,7 +1136,8 @@ std::optional<FATStorageArgs> EmuInstance::getSDCardArgs(const string& key) noex
 
     return FATStorageArgs {
             sdopt.GetString("ImagePath"),
-            imgsizes[sdopt.GetInt("ImageSize")],
+            qEnvironmentVariableIsSet("MELONDS_LAB_SESSION") && key=="DSi.SD"
+                ? 3ULL<<30 : imgsizes[sdopt.GetInt("ImageSize")],
             sdopt.GetBool("ReadOnly"),
             sdopt.GetBool("FolderSync") ? std::make_optional(sdopt.GetString("FolderPath")) : std::nullopt
     };
@@ -1322,6 +1323,23 @@ bool EmuInstance::updateConsole() noexcept
         auto nand = loadNAND(*arm7ibios);
         auto sdcard = loadSDCard("DSi.SD");
 
+#ifdef NCARD_LAB
+        if (qEnvironmentVariableIsSet("MELONDS_LAB_TOOL")) {
+            if (!sdcard) return false;
+            QFile file(qEnvironmentVariable("MELONDS_LAB_TOOL"));
+            if (!file.open(QFile::ReadOnly) || file.size()<512 || file.size()>32*1024*1024)
+                return false;
+            auto bytes=file.readAll();
+            if (bytes.size()!=file.size()) return false;
+            QByteArray back(bytes.size()+1,0);
+            auto matches=[&] {
+                return sdcard->ReadFile("nrioTool.nds",0,back.size(),reinterpret_cast<u8*>(back.data()))==u32(bytes.size())
+                    && !memcmp(back.constData(),bytes.constData(),bytes.size());
+            };
+            if (!matches() && (!sdcard->InjectFile("nrioTool.nds",reinterpret_cast<u8*>(bytes.data()),bytes.size()) || !matches()))
+                return false;
+        }
+#endif
         DSiArgs _dsiargs {
                 std::move(ndsargs),
                 std::move(arm9ibios),
@@ -1950,6 +1968,12 @@ bool EmuInstance::loadROM(QStringList filepath, bool reset, QString& errorstr)
             nds->SetupDirectBoot(romname);
         }
 
+#ifdef NCARD_LAB
+        if (qEnvironmentVariableIsSet("MELONDS_LAB_SESSION") && !nds->NDSCartSlot.HasNCard()) {
+            errorstr="N-Card attachment failed. Check the port, cartridge or virtual image. See the lab log.";
+            return false;
+        }
+#endif
         setBatteryLevels();
         setDateTime();
     }

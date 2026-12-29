@@ -75,4 +75,5 @@ int main(int argc,char **argv) {
         return 1;
     }
     std::puts("PASS: verified N-Card ID, DSGB header and repeated main + spare reads. No writes.");
+    return 0;
 }
