@@ -37,6 +37,7 @@
 
 namespace melonDS::NDSCart {
 class EeviReader {
+    friend struct EeviMapCheck;
 #ifdef NCARD_EEVI_SCRATCH
     friend class EeviScratch;
 #endif

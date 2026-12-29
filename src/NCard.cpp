@@ -571,7 +571,11 @@ void NCard::Nand(const Byte *cmd)
 }
 bool NCard::MapRead(uint32_t a, Byte *out, unsigned n)
 {
-    if (!map || a >= 0x10000000 || n > 0x10000000 - a)
+    // The DS-Linker uses a linear table lookup even beyond the normal
+    // 16384 entries. This is a cartridge read, not a valid launch map.
+    const bool linear = chip == 0x2555d5ec;
+    const uint64_t limit = linear ? 0x100000000ULL : 0x10000000ULL;
+    if (!map || uint64_t(a)+n > limit)
         return false;
     while (n)
     {
@@ -579,7 +583,10 @@ bool NCard::MapRead(uint32_t a, Byte *out, unsigned n)
         if (!Read(map + (a >> 14) * 4, raw, 4))
             return false;
         unsigned at = le(raw);
-        if (!at || at % 0x4000 || at >= pages * Main)
+        // The table word supplies physical address bits 30..14. Erased
+        // entries select the final chunk and zero entries select the first.
+        if (linear) at &= 0x7fffc000;
+        else if (!at || at % 0x4000 || at >= pages * Main)
             return false;
         unsigned take = std::min(n, 0x4000 - (a & 0x3fff));
         if (!Read(at + (a & 0x3fff), out, take))

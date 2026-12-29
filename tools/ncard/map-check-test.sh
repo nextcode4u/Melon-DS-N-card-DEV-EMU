@@ -6,8 +6,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 cat > "$tmp/open.cpp" <<'CPP'
 #include "NCard.h"
+#include <cstdlib>
 int main(int argc,char** argv) {
-    return !(argc==3 && melonDS::NDSCart::NCard::Open(argv[1],0x1514f1ec,argv[2]));
+    return !(argc==4 && melonDS::NDSCart::NCard::Open(argv[1],std::strtoul(argv[3],nullptr,0),argv[2]));
 }
 CPP
 g++ -std=c++17 -Wall -Wextra -Werror -O2 -I../../src -c ../../src/NCard.cpp -o "$tmp/cart.o"
@@ -39,7 +40,7 @@ with open('nand.bin','wb') as f:
 pack_into('<I',index,16380,crc32(index[:-4]))
 with open('fixture.XOV','wb') as f:f.write(index+payload)
 PY
-./open nand.bin changes.ncs
+./open nand.bin changes.ncs "$(cat id.txt)"
 cp changes.ncs before
 ./check . fixture.XOV 300000 340000
 if ./check . fixture.XOV 300000 300000; then exit 1; fi
@@ -48,3 +49,23 @@ printf 'x' | dd of=fixture.XOV conv=notrunc seek=98303 bs=1 status=none
 if ./check . fixture.XOV 300000 340000; then exit 1; fi
 cmp before changes.ncs
 echo 'PASS rejected slot collision, wrong upper map and damaged last sector without changing the journal'
+
+# Both address zero and the final chunk read as zeros on this sparse image.
+mkdir linker
+cd linker
+echo 0x2555d5ec >id.txt
+truncate -s $((1048576*2112)) nand.bin
+python3 - <<'PY'
+from struct import pack_into
+from zlib import crc32
+index=bytearray(16384)
+pack_into('<4sIII',index,0,b'XOV1',0x10000,1,crc32(bytes(512)))
+pack_into('<III',index,16,2,0,crc32(bytes(16384)))
+pack_into('<I',index,16380,crc32(index[:-4]))
+with open('blank.XOV','wb') as f:f.write(index+bytes(16384))
+PY
+../open nand.bin changes.ncs "$(cat id.txt)"
+if ../check . blank.XOV 300000; then exit 1; fi
+printf '\xff\xff\xff\xff' | dd of=nand.bin conv=notrunc seek=$((0x300000/2048*2112+8)) bs=1 status=none
+if ../check . blank.XOV 300000; then exit 1; fi
+echo 'PASS rejected zero and erased entries even when data matches'

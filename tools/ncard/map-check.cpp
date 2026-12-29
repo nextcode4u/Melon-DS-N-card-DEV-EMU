@@ -45,6 +45,13 @@ int main(int argc,char** argv) try {
         prev=chunk;
         unsigned bank=chunk>=16384?upper:lower, local=chunk%16384;
         if(local<2)local+=16382;
+        // Matching padding alone cannot validate a zero or erased entry.
+        Byte entry[4];
+        if (!cart->Read(bank+4*local,entry,4) || !le(entry) || le(entry)%16384 ||
+            le(entry)>=0x80000000u) {
+            std::fprintf(stderr,"Invalid entry %u in map %06x\n",local,bank);
+            return 1;
+        }
         for(unsigned arg:{0x07000000u,0x08000000u|bank,0x09000000u,0x0fb40000u}) {
             Byte cmd[8]={0xc1,Byte(arg>>24),Byte(arg>>16),Byte(arg>>8),Byte(arg)};
             if(cart->Start(cmd,seen,4) || cart->Unknown)return 2;

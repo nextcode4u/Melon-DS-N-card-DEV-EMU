@@ -145,6 +145,26 @@ static void mapProbe(const char *path, unsigned id)
         read(0x300000,0x41);
     }
     assert(bus.dev->Unknown==0);
+    if (id==0x2555d5ec) {
+        // The same table entry at 300008 is reached from three bases.
+        read(0x2f0000,0x41,0x10008000);
+        read(0x2e0000,0x41,0x20008000);
+        // Use distinct data at both ends of NAND and a nonzero suboffset.
+        for (unsigned base : {0u,0x7fffc000u}) {
+            bus.erase(base/2048);
+            memset(page,base?0xb2:0xa1,sizeof page);
+            bus.programRecord((base+0x1000)/2048,page,spare);
+        }
+        bus.erase(0x380000/2048);
+        read(0x360000,0xb2,0x20001000);
+        memset(page,0,sizeof page);
+        bus.programRecord(0x380000/2048,page,spare);
+        read(0x360000,0xa1,0x20001000);
+        puts("PASS DS-Linker linear B7 lookup, erased and zero entries");
+    } else {
+        read(0x2e0000,0xff,0x20008000);
+        assert(bus.dev->Unknown==1);
+    }
     puts("PASS seven MapProbe9 aliases, four high entries, chip isolation and shared-block alternating reads");
 }
 

@@ -63,3 +63,11 @@ Run `eevi-scratch COM5` to inspect the four game-map blocks without writing. Sub
 The harness requires ID 2555D5EC and reads the entire map window twice, including spare bytes. It rejects any occupied byte in the selected block. It drives the emulator's page program and erase paths with a fixed pattern, checks physical readback before erase, and compares the complete window after erase. Stop on any mismatch. Reopen in inspection mode to check the block after a slot reset.
 
 Verified on ECR01 firmware 0.7.0 with a 2 GiB DS-Linker. The normal Windows kit and Qt emulator exclude this write path. General guest writes, firmware updates and physical SRAM access remain outside this test.
+
+## Read-only B7 map comparison
+
+Run `EeviProbe.exe COM5 --check-map` with the reader app closed. This optional check selects map bases temporarily, compares B7 responses with raw NAND sectors and resets the slot. It skips uniform sectors. A pass requires examples of zero, erased and populated table entries. An inconclusive check on a different layout does not imply corruption.
+
+The ECR01 0.7.0 reader at speed 4 returned the sector at byte offset 790 of the sampled transfer. On the 2 GiB DS-Linker with NAND ID 2555D5EC and setup word 10830000, seven bases and thirteen offsets produced 375 matching nonuniform reads (five repeats per case). This includes lookups past the 256 MiB boundary that reached a known table from two earlier bases. The emulated address is formed by reading the 32-bit little-endian word at `map + (offset >> 14) * 4`, retaining bits 30 through 14 and taking bits 13 through 0 from the requested offset. An erased entry selects the final NAND chunk. A zero entry selects the first.
+
+Only the 2555D5EC profile uses this model. Launcher validation still rejects unsafe mappings. The USB framing offset is not a measurement of native DS switching latency.
