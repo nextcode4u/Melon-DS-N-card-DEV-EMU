@@ -197,6 +197,8 @@ int main(int argc, char **argv)
     constexpr bool physical=false, snapshot=false;
     if (source.rfind("eeviwrite:",0)==0 || source.rfind("eevisave:",0)==0) return 2;
 #endif
+    // Scripted lab input must never confirm a real write.
+    if (physical) _putenv_s("MELONDS_NCARD_KEYS","");
     physicalSession=physical;
     const bool live = physical || snapshot || source.rfind("eevicart:",0)==0;
     fs::path dir = live ? "EeviCart-Lab" : argv[1];

@@ -33,6 +33,7 @@ def run(program, case):
     stored = None
     status = False
     programmed = erased = False
+    busy = 0
     row = col = 0
     identifying = False
     injected = False
@@ -128,11 +129,14 @@ def run(program, case):
                 assert sub in (0x61, 0x51, 0x52, 0x55)
                 if sub == 0x61:
                     status = arg == 0x70
+                    if status:
+                        assert busy == 0
                     if (scratch or service) and arg in (0x80, 0x10, 0x70, 0x60, 0xd0):
                         assert options and case != "scratch-occupied"
                         if arg == 0x10:
                             assert row == target and len(staged) == 2112 and not programmed
                             programmed = True
+                            busy = 3
                             stored = staged
                             if case in ("scratch-wrong","service-bad-page"):
                                 stored[32] ^= 1
@@ -143,6 +147,7 @@ def run(program, case):
                                 assert row == target
                                 stored = None
                                 erased = True
+                                busy = 5
                     else:
                         assert arg in (0x90, 0xff, 0, 0x30, 5, 0xe0)
                     identifying = arg == 0x90
@@ -160,7 +165,11 @@ def run(program, case):
                 elif sub == 0x52:
                     col = args[3]*256
             elif cmd == 0xc2:
-                data = b"\x80"*4
+                if busy:
+                    busy -= 1
+                    data = b"\x80\x80\x80\0"
+                else:
+                    data = b"\x80"*4
             elif cmd == 0xd0:
                 page = bytearray(2112)
                 page[:4] = u32(row)
