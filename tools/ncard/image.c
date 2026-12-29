@@ -63,7 +63,7 @@ int main(int argc, char **argv)
     assert(fread(b, 1, sizeof b, fat) == 512 && b[13] * 512 == cluster * 1024);
     unsigned reserved = b[14] + 256 * b[15], fatlen = b[22] + 256 * b[23];
     unsigned first = reserved + fatlen * b[16] + (b[17] + 256 * b[18] + 15) / 16;
-    unsigned clusters = (count - first) / b[13], end = first;
+    unsigned clusters = (ncard_volume_limit(b,count) - first) / b[13], end = first;
     unsigned char *links = malloc(fatlen * 512);
     assert(links && !fseek(fat, reserved * 512, SEEK_SET) && fread(links, 512, fatlen, fat) == fatlen);
     for (unsigned i = 2; i < clusters + 2; i++)

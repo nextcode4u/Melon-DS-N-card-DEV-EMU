@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Included only by the dedicated physical-media build of EeviReader.
 friend class NCard;
+friend struct NCardDrive;
+bool storageOnly=false;
 bool writable=false;
 std::filesystem::path backup;
 std::set<unsigned> captured;
@@ -40,13 +42,32 @@ bool sample(SaveImage& data) {
         if (!spiRead(i,data.data()+i,8192)) return false;
     return selectSave(false);
 }
+bool newBackup() {
+    std::error_code ec;
+    for (unsigned i=1;;i++) {
+        backup="EeviBackup-"+std::to_string(i);
+        if (std::filesystem::create_directory(backup,ec)) break;
+        if (ec || i==10000) return fail("Cannot create a fresh backup directory.");
+    }
+    return true;
+}
+// Explorer uses the already probed NAND interface. It never switches save
+// banks, assumes a save size or enables firmware and SPI writes.
+bool beginStorage() {
+    if (!serviceBoard || !attached || failed || !pages)
+        return fail("Storage writes require an initialized ECR01 reader on firmware 0.7.0.");
+    if (!newBackup()) return false;
+    storageOnly=true;
+    writable=true;
+    std::fprintf(stderr,"EeviCart: NAND block backups in %s\n",backup.string().c_str());
+    return true;
+}
 bool beginService(SaveImage& data,bool write) {
-    if (id!=0x2555d5ec || !serviceBoard) return fail("Requires ECR01 0.7.0 and tested 2 GiB NAND.");
-    Page p{};
-    if (!readPage(0,p.data()) || word(p.data()+1032)!=0x10830000 ||
-        !bus({0x66},reply) || !bus({0xc1,13,0x21},reply) ||
-        !bus({0xc1,15,0xb0},reply) || !bus({0xc1,16,0x83},reply) ||
-        !selectSave(false)) return fail("Unsupported board or initialization failure.");
+    if (!serviceBoard || !attached || failed || !pages)
+        return fail("Service mode requires an initialized ECR01 reader on firmware 0.7.0.");
+    if (!bus({0x66},reply) || !bus({0xc1,13,0x21},reply) ||
+        !bus({0xc1,15,0xb0},reply) || !bus({0xc1,16,U8(setupWord()>>16)},reply) ||
+        !selectSave(false)) return fail("Cartridge initialization failed.");
     // Discard the first read after a mode switch. Require two full matches.
     auto again=std::make_unique<SaveImage>();
     if (!sample(data) || !sample(data) || !sample(*again) || data!=*again)
@@ -59,19 +80,14 @@ bool beginService(SaveImage& data,bool write) {
         for (unsigned j=0;j<256;j++) if (data[i+j]!=block[2*j]) return fail("SRAM window mismatch.");
     }
     if (!bus({0xc1,13,0x21},reply)) return false;
-    std::error_code ec;
-    for (unsigned i=1;;i++) {
-        backup="EeviBackup-"+std::to_string(i);
-        if (std::filesystem::create_directory(backup,ec)) break;
-        if (ec || i==10000) return fail("Cannot create a fresh backup directory.");
-    }
+    if (!newBackup()) return false;
     if (!persist("sram.bin",data.data(),data.size())) return false;
     std::fprintf(stderr,"EeviCart: verified physical SRAM in %s\n",backup.string().c_str());
     writable=write;
     return true;
 }
 bool writeSave(const SaveImage& old,unsigned offset,const U8* data,unsigned len) {
-    if (!writable || failed || offset>=old.size() || len>old.size()-offset) return false;
+    if (storageOnly || !writable || failed || offset>=old.size() || len>old.size()-offset) return false;
     if (!std::memcmp(old.data()+offset,data,len)) return true;
     if (!selectSave(true)) return false;
     while (len) {
@@ -93,21 +109,27 @@ bool writeSave(const SaveImage& old,unsigned offset,const U8* data,unsigned len)
 }
 bool commit(unsigned row,const Page* data) {
     // Never touch the primary loader, its maps or reserved service area.
-    unsigned base=row&~127u;
+    const unsigned block=erasePages();
+    const unsigned base=row-row%block;
+    const unsigned dataStart=64*block;
+    // Firmware and game-map windows use byte offsets. The FTL table
+    // occupies the last MiB before the geometry-dependent data area.
+    const bool serviceRegion=(base>=0x100 && base<0x280) ||
+                             (base>=0x600 && base<0x800) || base>=dataStart-512;
     if (!writable || failed || row>=pages || (!data && row!=base) ||
-        !( (base>=0x100 && base<0x280) || (base>=0x600 && base<0x800) ||
-           base>=0x1e00 )) return fail("Protected NAND range. Stopping.");
+        (storageOnly ? base<dataStart : !serviceRegion))
+        return fail("Protected NAND range. Stopping.");
     Page check{};
     if (!captured.count(base)) {
-        std::vector<Page> original(128);
-        for (unsigned i=0;i<128;i++)
+        std::vector<Page> original(block);
+        for (unsigned i=0;i<block;i++)
             if (!readPage(base+i,original[i].data())) return false;
-        for (unsigned i=0;i<128;i++)
+        for (unsigned i=0;i<block;i++)
             if (!readPage(base+i,check.data()) || original[i]!=check)
                 return fail("Unstable NAND block. Stopping.");
         char name[40];
         std::snprintf(name,sizeof name,"block-%08X.bin",base*2048);
-        if (!persist(name,original.data(),128*sizeof(Page))) return false;
+        if (!persist(name,original.data(),original.size()*sizeof(Page))) return false;
         captured.insert(base);
         std::fprintf(stderr,"EeviCart: backed up %s before writing\n",name);
     }
@@ -121,7 +143,7 @@ bool commit(unsigned row,const Page* data) {
     }
     if (!erase(base)) return fail("Erase failed.");
     Page blank;blank.fill(255);
-    for (unsigned i=0;i<128;i++)
+    for (unsigned i=0;i<block;i++)
         if (!readPage(base+i,check.data()) || check!=blank) return fail("Erase readback failed.");
     return true;
 }

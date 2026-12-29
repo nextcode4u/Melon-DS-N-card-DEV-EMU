@@ -66,7 +66,7 @@ Verified on ECR01 firmware 0.7.0 with a 2 GiB DS-Linker. The normal Windows kit 
 
 ## Read-only B7 map comparison
 
-Run `EeviProbe.exe COM5 --check-map` with the reader app closed. This optional check selects map bases temporarily, compares B7 responses with raw NAND sectors and resets the slot. It skips uniform sectors. A pass requires examples of zero, erased and populated table entries. An inconclusive check on a different layout does not imply corruption.
+Run `EeviProbe.exe COM5 --check-map` with the reader app closed. This optional check selects map bases temporarily, compares B7 responses with raw NAND sectors and resets the slot. It skips uniform sectors. An in-range pass requires zero and populated entries. The 2 GiB test also checks erased entries. Smaller chips skip out-of-range references and report the narrower coverage. An inconclusive check on a different layout does not imply corruption.
 
 The ECR01 0.7.0 reader at speed 4 returned the sector at byte offset 790 of the sampled transfer. On the 2 GiB DS-Linker with NAND ID 2555D5EC and setup word 10830000, seven bases and thirteen offsets produced 375 matching nonuniform reads (five repeats per case). This includes lookups past the 256 MiB boundary that reached a known table from two earlier bases. The emulated address is formed by reading the 32-bit little-endian word at `map + (offset >> 14) * 4`, retaining bits 30 through 14 and taking bits 13 through 0 from the requested offset. An erased entry selects the final NAND chunk. A zero entry selects the first.
 

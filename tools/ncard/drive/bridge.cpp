@@ -2,6 +2,7 @@
 #include "NCard.h"
 #include "NCardEevi.h"
 #include "FATIO.h"
+#include "../volume-limit.h"
 #include <memory>
 #include <atomic>
 #include <cstring>
@@ -16,6 +17,14 @@ namespace melonDS::NDSCart {
 struct NCardDrive {
     static inline std::unique_ptr<NCard> card;
     static inline bool writing=false;
+    static bool enableStorage() {
+        if (!card->reader) return card->log!=nullptr;
+#ifdef NCARD_EEVI_SERVICE
+        return card->reader->beginStorage();
+#else
+        return false;
+#endif
+    }
     static uint32_t id() {return card->chip;}
     static bool read(uint32_t row,uint8_t *dst) {
         auto page=card->Load(row);
@@ -50,33 +59,72 @@ static FATFS volume;
 static std::atomic<bool> ioFailed{false};
 bool driveHealthy() { return !ioFailed; }
 
-bool mountCart(const char *source,uint32_t chip,const char *journal,bool writable)
+// Compare logical allocation entries only. Some formatters leave arbitrary
+// padding after the last cluster. FAT32 reserves the high four bits.
+static bool mirrorsAgree()
+{
+    const unsigned bits=volume.fs_type==FS_FAT12 ? 12 :
+                        volume.fs_type==FS_FAT16 ? 16 : 32;
+    const uint64_t end=uint64_t(volume.n_fatent)*bits;
+    if (end>uint64_t(volume.fsize)*4096 || (volume.n_fats!=1 && volume.n_fats!=2)) {
+        std::fprintf(stderr,"Unexpected FAT bounds. Opening read-only.\n");
+        return false;
+    }
+    if (volume.n_fats==1) return true;
+    uint8_t a[512],b[512];
+    for (unsigned i=0;uint64_t(i)*4096<end;++i) {
+        for (unsigned mirror=0;mirror<2;mirror++) {
+            unsigned sector=volume.fatbase+i+mirror*volume.fsize;
+            if (!drive_read(sector,1,mirror?b:a)) {
+                std::fprintf(stderr,"FAT %u read failed at sector %u. Retrying read-only.\n",mirror+1,sector);
+                ioFailed=true;
+                return false;
+            }
+        }
+        for (unsigned j=0;j<512;++j) {
+            uint64_t pos=uint64_t(i)*4096+j*8;
+            if (pos>=end) break;
+            unsigned mask=(end-pos<8 || (bits==32 && j%4==3))?0x0f:0xff;
+            unsigned diff=(a[j]^b[j])&mask;
+            if (!diff) continue;
+            unsigned entry=unsigned((pos+__builtin_ctz(diff))/bits);
+            std::fprintf(stderr,"FAT%u copies differ at entry %u (sectors %u and %u). "
+                "Opening read-only. Back up your files and run Check Cart in nrioTool.\n",
+                bits,entry,unsigned(volume.fatbase+i),unsigned(volume.fatbase+i+volume.fsize));
+            return false;
+        }
+    }
+    return true;
+}
+
+bool mountCart(const char *source,uint32_t chip,const char *journal,bool &writable)
 {
     using namespace melonDS;
     auto &card=Drive::card;
     card=NDSCart::NCard::Open(source,chip,journal);
     if (!card) return false;
-    if (writable && !journal && std::strncmp(source,"eeviwrite:",10)) return false;
+
     unsigned capacity=drive_start();
     if (!capacity) {
         std::fprintf(stderr,"Cannot read the N-Card block map. Run Check Cart in nrioTool.\n");
         return false;
     }
-    ff_disk_write_cb sink;
-    if (writable) sink=[](const BYTE *p,LBA_t start,UINT count)->UINT {
-        if (ioFailed || !drive_write(start,count,p)) {
-            ioFailed=true;
-            return 0;
-        }
-        return count;
-    };
-    ff_disk_open([](BYTE *p,LBA_t start,UINT count)->UINT {
+    ff_disk_read_cb read=[capacity](BYTE *p,LBA_t start,UINT count)->UINT {
         if (ioFailed || !drive_read(start,count,p)) {
             ioFailed=true;
             return 0;
         }
+        if (!start && count) {
+            uint32_t limit=ncard_volume_limit(p,capacity);
+            if (limit<capacity) {
+                std::fprintf(stderr,"Stock FAT16: excluding %u sectors beyond the table. Boot sector unchanged.\n",
+                             capacity-limit);
+                for (unsigned i=0;i<4;i++) p[32+i]=uint8_t(limit>>(8*i));
+            }
+        }
         return count;
-    },sink,capacity);
+    };
+    ff_disk_open(read,{},capacity);
     if (f_mount(&volume,"0:",1)!=FR_OK) {
         std::fprintf(stderr,"Cannot mount FAT. Use nrioTool to inspect the cartridge.\n");
         return false;
@@ -86,22 +134,25 @@ bool mountCart(const char *source,uint32_t chip,const char *journal,bool writabl
         std::fprintf(stderr,"Volume extends beyond the mapped cartridge. Run Check Cart.\n");
         return false;
     }
-    if (writable) {
-        // Never let host writes silently resolve disagreeing FAT copies.
-        if (volume.n_fats!=2 || volume.fsize>4096) {
-            std::fprintf(stderr,"Unverified FAT layout. Try read-only mode.\n");
+    if (writable && !mirrorsAgree()) {
+        writable=false;
+        if (ioFailed) {
+            // A failed read latches the FTL. Only a new worker may retry it.
             return false;
         }
-        uint8_t a[512], b[512];
-        for (unsigned i=0;i<volume.fsize;i++) {
-            if (!drive_read(volume.fatbase+i,1,a) ||
-                !drive_read(volume.fatbase+i+volume.fsize,1,b) || std::memcmp(a,b,512)) {
-                std::fprintf(stderr,"FAT copies differ or are unreadable. Mount read-only and run Check Cart.\n");
-                return false;
-            }
-        }
-        Drive::writing=true;
     }
+    if (writable && !Drive::enableStorage()) return false;
+    if (writable) {
+        Drive::writing=true;
+        ff_disk_open(read,[](const BYTE *p,LBA_t start,UINT count)->UINT {
+            if (!start || ioFailed || !drive_write(start,count,p)) {
+                ioFailed=true;
+                return 0;
+            }
+            return count;
+        },capacity);
+    }
+    std::fprintf(stderr,"N-Card volume ready (%s).\n",writable?"read and write":"READ ONLY");
     return true;
 }
 

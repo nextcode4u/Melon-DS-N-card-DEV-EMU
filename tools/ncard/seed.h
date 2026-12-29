@@ -1,5 +1,6 @@
 // Seed a fresh synthetic FAT12 or FAT16 volume without external filesystem tools.
 #include <ctype.h>
+#include "volume-limit.h"
 static unsigned word16(const unsigned char *p) { return p[0] + 256 * p[1]; }
 static void entry(unsigned char *e, const char *name, unsigned attributes, unsigned start, unsigned size)
 {
@@ -12,16 +13,18 @@ static void entry(unsigned char *e, const char *name, unsigned attributes, unsig
 }
 static bool seed(FILE *out, unsigned count, int files, char **paths)
 {
-    unsigned char boot[512], dir[16384] = {0}, buf[32768];
+    unsigned char boot[512], dir[16384] = {0}, buf[65536];
     const char *stock = getenv("NC_BANKS");
     const char *cheats = getenv("NC_CHEATS");
     rewind(out);
-    if (fread(boot, 1, 512, out) != 512 || boot[13] != 64 || boot[16] != 2 || word16(boot + 17) != 512)
+    if (fread(boot, 1, 512, out) != 512 || (boot[13] != 64 && boot[13] != 128) ||
+        boot[16] != 2 || word16(boot + 17) < 512)
         return false;
+    const unsigned sectors = boot[13], clusterBytes = sectors * 512;
     unsigned reserved = word16(boot + 14), len = word16(boot + 22), root = reserved + len * 2,
-             first = root + 32;
+             first = root + (word16(boot + 17) + 15) / 16;
     if (first>=count) return false;
-    unsigned max = (count - first) / 64 + 2, next = 2;
+    unsigned max = (ncard_volume_limit(boot,count) - first) / sectors + 2, next = 2;
     bool fat12=max<4087;
     unsigned bytes=fat12 ? (3*max+1)/2 : max*2;
     if (files<=0 || files>=511 || max<5 || max>=65527 || bytes>len*512)
@@ -49,7 +52,7 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         unsigned char db[512] = {1, 0xab, 0xef, 0xfe, 0, 0, 0x40, 0, 2, 0xab, 0xef, 0xfe, 0, 0, 0x44, 0};
         links[2] = links[3] = 0xffff;
         next = 4;
-        if (!write_sectors(out, first + 64, 1, db))
+        if (!write_sectors(out, first + sectors, 1, db))
             goto fail;
     }
     for (int n = cheats ? -2 : (stock ? -1 : 0); n < files; n++)
@@ -94,21 +97,21 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
         long length = fseek(in, 0, SEEK_END) ? -1 : ftell(in);
         rewind(in);
         if (length < 0 || (!length && memcmp(shortname + 8, "4MB", 3)) ||
-            (unsigned long)length > (max - next) * 32768u)
+            (unsigned long)length > (max - next) * clusterBytes)
         {
             fprintf(stderr, "Empty, unreadable or too large for the virtual filesystem: %s\n", path);
             fclose(in);
             goto fail;
         }
         entry(e, shortname, 32, length ? next : 0, length);
-        if (fseek(out, first * 512L + (next - 2) * 32768L, SEEK_SET))
+        if (fseek(out, first * 512L + (next - 2) * clusterBytes, SEEK_SET))
         {
             fclose(in);
             goto fail;
         }
         while (length > 0)
         {
-            size_t take = length > 32768 ? 32768 : length;
+            size_t take = (unsigned long)length > clusterBytes ? clusterBytes : (unsigned long)length;
             if (fread(buf, 1, take, in) != take || fwrite(buf, 1, take, out) != take)
             {
                 fclose(in);

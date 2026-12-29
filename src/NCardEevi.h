@@ -48,6 +48,7 @@ class EeviReader {
     // bus replies, so validate those by opcode, length and CRC.
     static constexpr U8 seq=0;
     bool failed=false, attached=false;
+    uint32_t setup=0;
 #ifdef NCARD_EEVI_SERVICE
     bool serviceBoard=false;
     friend struct EeviBattery;
@@ -199,6 +200,13 @@ public:
         default: return 0;
         }
     }
+    unsigned erasePages() const { return (id&0x20000000) ? 128 : 64; }
+    // The verified DSGB header contains the ASIC setup command. Old
+    // headers without it use the equivalent command for their geometry.
+    uint32_t setupWord() const {
+        return setup==0x10430000 || setup==0x10830000 ? setup :
+            (erasePages()==128 ? 0x10830000 : 0x10430000);
+    }
     uint32_t id=0;
     unsigned pages=0;
     EeviReader()=default;
@@ -269,12 +277,13 @@ public:
         if (again!=id || !pages) return fail("Unsupported or unstable NAND ID.");
         if (!bus({0xd1,0x61,0xff},temp.data())) return false;
         std::this_thread::sleep_for(std::chrono::milliseconds(10));
-        std::fprintf(stderr,"EeviCart: NAND %08X, %u MiB, %u pages/block\n",id,pages/512,(id&0x20000000)?128:64);
+        std::fprintf(stderr,"EeviCart: NAND %08X, %u MiB, %u pages/block\n",id,pages/512,erasePages());
         std::array<U8,2112> first, other, repeat;
         if (!readPage(0,first.data()) || !readPage(16,other.data()) || !readPage(0,repeat.data()))
             return false;
         if (first==other || first!=repeat || std::memcmp(first.data()+1024,header.data(),512))
             return fail("NAND addressing or header check failed.");
+        setup=word(header.data()+8);
         // Cross-check a complete transfer against nrioTool's separate
         // main and spare read sequence on both boot and table pages.
         for (unsigned row:{0u,16u}) {

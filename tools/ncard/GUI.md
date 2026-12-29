@@ -36,7 +36,11 @@ Use **N-Card → Mount drive** on Windows x64 with [WinFsp 2.1](https://github.c
 
 The drive shows files from the mapped FAT volume. Formatting, Windows disk repair, raw NAND and SRAM access are outside this interface. Decline Windows format or repair offers. Use the nrioTool browser for old layouts without a compatible map.
 
-**Physical writing is experimental.** It requires the existing service profile for the 2 GiB DS-Linker on ECR01 firmware 0.7.0. Back up the cartridge first. Applications other than Explorer can also change the drive. The worker checks both FAT copies before enabling writes, saves the original SRAM and affected blocks in a new EeviBackup folder, and verifies physical changes. Allow space for backups on the PC. Writes can take considerably longer than reads. If a transfer fails, check the cart in nrioTool before retrying.
+**Physical writing is experimental.** The service build uses ECR01 firmware 0.7.0. The reader checks the NAND ID and geometry and the NRIO driver validates the map. No cartridge brand or fixed storage capacity is required. Explorer uses the mapped data area only. It backs up each changed erase block in a new EeviBackup folder and verifies physical changes. It leaves the cartridge's SRAM alone. Use the separate snapshot command to back up SRAM.
+
+Before enabling writes, the drive compares live FAT entries. Unused table padding is ignored. If copies conflict, the log shows the first affected entry and sectors and the drive opens read-only for backup. A failed FAT read triggers a fresh read-only mount attempt. Run Check Cart in nrioTool before making further changes. No repair is performed on mount.
+
+Back up first. Applications other than Explorer can also change the drive. Allow space for backups on the PC. Writes can take considerably longer than reads.
 
 ## Build and test
 
@@ -59,7 +63,7 @@ The test uses a disposable workspace and never connects to a physical reader. Ba
 
 For a MinGW-w64 x64 build, set `NRIO_SOURCE` to the nrioTool checkout and `WINFSP_FUSE_INCLUDE` to the absolute path of `inc/fuse` in the WinFsp v2.1 source tree. CMake uses the NRIO mapping, ECC and replacement block sources directly. Windows loads the installed WinFsp DLL only in the drive worker. The service build flag controls whether physical writing is available.
 
-Run the following from PowerShell with drive R free. It creates a temporary virtual cartridge, exercises Explorer filesystem operations, checks read-only reopening and simulates a failed NAND program. No physical reader is used.
+Run the following from PowerShell with drive R free. It creates a temporary virtual cartridge, exercises Explorer filesystem operations, checks read-only reopening and simulates a failed NAND program. No physical reader is used. Add `-ProfileId 2514d3ec` for the 1 GiB SunnyFlash geometry. Use `-Mirror padding` or `-Mirror conflict` to test the FAT comparison.
 
 ```powershell
 .\tools\ncard\drive\test.ps1 -Exe .\melonDS.exe -Payload C:\path\to\payload

@@ -20,9 +20,15 @@ def run(program, case):
     service = case.startswith("service")
     ram = bytearray(range(256))*1024
     writes = 0
-    target = 0x10000 if service else 0x780
+    target = 0x4000 if service else 0x780
+    drive = case.startswith("service-drive")
+    small = case.endswith("-64")
+    chip = 0x1514f1ec if small else 0x2514d3ec if case.endswith("-sunny") else 0x2555d5ec
+    setup = 0x10430000 if small else 0x10830000
     if service:
         mode = case
+    if (drive and case!="service-drive-protected") or case=="service-save-64":
+        case="service-ok"
     scratch = case.startswith("scratch")
     options = ["--test-erased-block=3C0000"] if scratch else [mode]
     if case == "scratch-preview":
@@ -72,6 +78,7 @@ def run(program, case):
                 reply(9, b"\1")
                 continue
             if service and op in (0x31, 0x41):
+                assert not drive
                 addr, length = struct.unpack_from("<II", args)
                 assert addr+length <= len(ram)
                 if op == 0x31:
@@ -106,14 +113,16 @@ def run(program, case):
             count = int.from_bytes(args[8:10], "little")
             data = bytearray(count)
             if service and cmd in (0xc1,0x66):
-                pass
+                assert not drive
+                if cmd==0xc1 and sub==16:
+                    assert arg==(setup>>16)&255
             elif service and cmd == 0 and sub == 8:
                 start=int.from_bytes(args[1:5],"big")//2-0x4000000
                 data[::2]=ram[start:start+256]
                 if case=="service-unstable":
                     data[0]^=1
             elif cmd == 0:
-                data[8:12]=u32(0x10830000)
+                data[8:12]=u32(setup)
                 data[12:16] = b"DSGB"
             elif cmd == 0xd1:
                 if (scratch or service) and sub in (0x44, 0x53):
@@ -173,7 +182,7 @@ def run(program, case):
             elif cmd == 0xd0:
                 page = bytearray(2112)
                 page[:4] = u32(row)
-                page[1032:1036]=u32(0x10830000)
+                page[1032:1036]=u32(setup)
                 page[1036:1040] = b"DSGB"
                 page[-1] = 0xab
                 if (scratch or service) and target <= row < target+128:
@@ -186,14 +195,14 @@ def run(program, case):
                 if status:
                     reply(op, u32(0xc0))
                     continue
-                data = u32(0x2555d5ec) if identifying else page[col:col+count]
+                data = u32(chip) if identifying else page[col:col+count]
                 col += count
             else:
                 assert cmd in (0x90, 0x9f)
             reply(op, data)
         if service:
             assert proc.returncode == 0
-            assert writes == int(case in ("service-ok","service-bad-save","service-bad-page","service-bad-erase"))
+            assert writes == int(not drive and case in ("service-ok","service-bad-save","service-bad-page","service-bad-erase"))
             assert programmed == (case in ("service-ok","service-bad-page","service-bad-erase"))
             assert erased == (case in ("service-ok","service-bad-erase"))
             return
@@ -226,6 +235,7 @@ if len(sys.argv)>2:
 if len(sys.argv)>3:
     for scenario in ("service-unstable","service-protected","service-snapshot","service-bad-save",
                      "service-removed","service-stale","service-firmware","service-bad-page",
-                     "service-bad-erase","service-ok"):
+                     "service-bad-erase","service-ok","service-save-64",
+                     "service-drive-64","service-drive-sunny","service-drive-protected"):
         run(sys.argv[3], scenario)
         print("EeviCart PASS",scenario)

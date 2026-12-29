@@ -159,6 +159,13 @@ class Workbench final : public QDialog {
         if (process.error()==QProcess::FailedToStart || process.exitStatus()!=QProcess::NormalExit) {
             message(process.errorString());return false;
         }
+#ifdef NCARD_EXPLORER
+        if (process.exitCode()==44 && args.value(1)=="drive" && args.value(3)=="rw") {
+            args.removeFirst();
+            args[2]="ro";
+            return run(args);
+        }
+#endif
         if (env.contains("MELONDS_NCARD_USB_TEST")) {
             // Only a verified eject returns 43. Closing the window does not count.
             if (process.exitCode()==43) return true;
@@ -372,7 +379,7 @@ class Workbench final : public QDialog {
         f->addRow("Drive letter",row);
         portRow(f);
         f->addRow("EeviCart",button("Mount physical N-Card…",[this]{mountDrive(true);}));
-        f->addRow("",note("Physical writes are experimental and limited to the tested DS-Linker service profile. "
+        f->addRow("",note("N-Card writes are experimental. A FAT conflict opens the drive read-only. "
             "Keep enough space in the workspace for block backups."));
         f->addRow("Virtual cart",button("Mount selected journal",[this]{mountDrive(false);}));
         f->addRow("",note("Choose the cart folder and journal under Virtual cart. Changes go to that journal. "
@@ -411,8 +418,8 @@ class Workbench final : public QDialog {
             job([this]{return play("eevicart:","nrioTool.nds","EeviCart read only · Simulated SRAM");});
         }));
 #ifdef NCARD_EEVI_SERVICE
-        f->addRow(new QLabel("<b>DS-Linker service tools</b>"));
-        f->addRow(note("For the tested 2 GiB DS-Linker and ECR01 0.7.0. Snapshot mode backs up physical SRAM. Keep the reader connected throughout the session."));
+        f->addRow(new QLabel("<b>N-Card service tools</b>"));
+        f->addRow(note("ECR01 0.7.0. Snapshot mode checks and backs up the cartridge SRAM. Keep the reader connected throughout the session."));
         f->addRow("",button("Open nrioTool · SRAM snapshot",[this]{
             job([this]{return play("eevisave:","nrioTool.nds","EeviCart read only · SRAM snapshot");});
         }));
@@ -429,7 +436,7 @@ class Workbench final : public QDialog {
             if (!connectPort()) return;
             if (QMessageBox::warning(this,"Enable physical cartridge writes?",
                 "nrioTool will be able to change NAND and SRAM on "+port->portName()+
-                ". Use a disposable DS-Linker. Disconnecting during a write can damage the cart. Continue?",
+                ". Use a backed-up N-Card. Disconnecting during a write can damage the cart. Continue?",
                 QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)
                 job([this]{return play("eeviwrite:","nrioTool.nds","PHYSICAL WRITES ON · NAND + SRAM",true);});
         }));

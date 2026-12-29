@@ -12,10 +12,8 @@ struct EeviMapCheck {
     }
     bool run() {
         std::array<uint8_t,2112> page;
-        if (r.id!=0x2555d5ec || !r.readPage(0,page.data()) ||
-            r.word(page.data()+1032)!=0x10830000) return false;
         if (!r.bus({0x66},reply) || !select(0x0d210000) || !select(0x0fb00000) ||
-            !select(0x10830000)) return false;
+            !select(r.setupWord())) return false;
         unsigned samples=0, zero=0, erased=0, other=0;
         for (uint32_t base:{0x300000,0x2e0000,0x2f0000,0x40000,0x340000,0x380000,0x3c0000}) {
             if (!select(0x07000000) || !select(0x08000000|base) || !select(0x09000000) ||
@@ -27,6 +25,7 @@ struct EeviMapCheck {
                 if (!r.readPage(at/2048,page.data())) return false;
                 uint32_t entry=r.word(page.data()+at%2048);
                 uint32_t physical=(entry&0x7fffc000)|(addr&16383);
+                if (physical/2048>=r.pages) continue;
                 if (!r.readPage(physical/2048,page.data())) return false;
                 const auto *ref=page.data()+physical%2048;
                 // Uniform sectors do not distinguish a real transfer from idle bytes.
@@ -49,6 +48,12 @@ struct EeviMapCheck {
         }
         std::printf("B7 matched %u reads across %u zero, %u erased and %u other entries.\n",
                     samples,zero,erased,other);
+        // An erased linear entry targets the last chunk of a 2 GiB
+        // address space. Smaller NAND cannot supply that reference.
+        if (r.pages<1048576) {
+            std::puts("In-range samples only. Out-of-range mapping is unverified.");
+            return zero && other;
+        }
         return zero && erased && other;
     }
     bool verify() {

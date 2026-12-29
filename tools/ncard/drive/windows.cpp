@@ -20,7 +20,7 @@
 #include <fuse.h>
 #include "FATIO.h"
 
-bool mountCart(const char*,uint32_t,const char*,bool);
+bool mountCart(const char*,uint32_t,const char*,bool&);
 void unmountCart();
 bool driveHealthy();
 
@@ -292,10 +292,11 @@ int runDrive(int argc,char **argv)
         std::fprintf(stderr,"The WinFsp FUSE interface is unavailable. Check your WinFsp installation.\n");
         return 2;
     }
-    auto source=reader ? std::string(writable?"eeviwrite:":"eevicart:")+argv[4] : "nand.bin";
+    auto source=reader ? std::string("eevicart:")+argv[4] : "nand.bin";
     std::fprintf(stderr,"Reading cartridge and FAT...\n");
+    bool requestedWrite=writable;
     if (!mountCart(source.c_str(),reader?0:strtoul(argv[4],nullptr,0),reader?nullptr:argv[5],writable))
-        return 1;
+        return requestedWrite && !writable ? 44 : 1;
     char program[]="melonDS", single[]="-s", fg[]="-f", options[]="-ovolname=NCard,uid=-1,gid=-1,FileInfoTimeout=0", drive[]={letter,':',0};
     char *args[]={program,single,fg,options,drive,nullptr};
     auto ops=operations();
