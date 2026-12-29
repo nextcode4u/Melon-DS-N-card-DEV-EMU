@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// EeviCart USB CDC transport. Only fixed read sequences live here.
+// EeviCart USB CDC transport. Normal builds support only fixed read sequences.
 // https://github.com/Eevitronics/eevicart-serial-api/blob/main/PROTOCOL.md
 #pragma once
 #include <array>
@@ -27,6 +27,9 @@
 
 namespace melonDS::NDSCart {
 class EeviReader {
+#ifdef NCARD_EEVI_SCRATCH
+    friend class EeviScratch;
+#endif
     using U8=uint8_t;
     using Clock=std::chrono::steady_clock;
     using Cmd=std::array<U8,8>;
@@ -78,8 +81,16 @@ class EeviReader {
         return true;
     }
     bool request(U8 op,const U8 *src,unsigned n,U8 *out,unsigned want) {
+#ifdef NCARD_EEVI_SCRATCH
+        constexpr unsigned maxPayload=527;
+        if (op==0x15) {
+            if (failed || n!=maxPayload || !src || src[0]!=0xd3 || word(src+8)!=512) return false;
+        } else
+#else
+        constexpr unsigned maxPayload=15;
+#endif
         if (failed || n>15 || (op!=0 && op!=9 && op!=0x10)) return false;
-        U8 tx[26]={0xaa,op,seq};
+        U8 tx[11+maxPayload]={0xaa,op,seq};
         put(tx+3,n);
         if (n) std::memcpy(tx+7,src,n);
         put(tx+7+n,crc(tx+1,6+n));

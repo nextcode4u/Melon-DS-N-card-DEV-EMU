@@ -47,3 +47,17 @@ Run `bash tools/ncard/test.sh` for the virtual cartridge and simulated serial te
 
 Tested on ECR01 firmware 0.7.0 with a 2 GiB N-Card. Other models and firmware versions need verification.
 See the [EeviCart serial protocol](https://github.com/Eevitronics/eevicart-serial-api/blob/main/PROTOCOL.md).
+
+## Separate developer write test
+
+**Use only on a disposable DS-Linker.** This experiment physically programs one page and erases its entire 128-page block. Disconnects or errors can leave a programmed page behind. Each run consumes an erase cycle. Never swap cartridges during the test.
+
+Build the separate harness from the repository root with assertions enabled.
+
+    g++ -O2 -std=c++17 -DNCARD_EEVI_SCRATCH tools/ncard/eevi-scratch.cpp src/NCard.cpp -o eevi-scratch
+
+Run `eevi-scratch COM5` to inspect the four game-map blocks without writing. Substitute your actual port. Only if the intended block was reported erased, use `eevi-scratch COM5 --test-erased-block=380000` with the exact six-digit address from your own scan. A matching NAND ID alone cannot identify a particular cartridge.
+
+The harness requires ID 2555D5EC and reads the entire map window twice, including spare bytes. It rejects any occupied byte in the selected block. It drives the emulator's page program and erase paths with a fixed pattern, checks physical readback before erase, and compares the complete window after erase. Stop on any mismatch. Reopen in inspection mode to check the block after a slot reset.
+
+Verified on ECR01 firmware 0.7.0 with a 2 GiB DS-Linker. The normal Windows kit and Qt emulator exclude this write path. General guest writes, firmware updates and physical SRAM access remain outside this test.

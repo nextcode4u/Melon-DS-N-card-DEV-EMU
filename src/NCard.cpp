@@ -330,7 +330,17 @@ void NCard::Advance(uint64_t now)
     if (operation == Pending::None || now < readyAt) return;
     const bool program = operation == Pending::Program;
     operation = Pending::None;
-    failed = !Append(destination, program ? queued.data() : nullptr, program ? Record : 0);
+#ifdef NCARD_EEVI_SCRATCH
+    if (reader && scratchRow!=~0u) {
+        // Never hide physical write failures behind a successful RAM overlay.
+        cached=~0u;
+        failed=ioError || !CommitScratch(destination, program ? &queued : nullptr);
+        if (failed) ioError=true;
+    } else
+#endif
+    {
+        failed = !Append(destination, program ? queued.data() : nullptr, program ? Record : 0);
+    }
     if (!failed)
     {
         if (program) ++Programs;
