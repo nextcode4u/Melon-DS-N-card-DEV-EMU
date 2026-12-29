@@ -16,11 +16,23 @@ To launch directly, run `NCard.exe eevicart:COM5 nrioTool.nds`.
 For an automated boot with no window or input, append a frame count such as `700`.
 Build with `bash tools/ncard/windows.sh` and place your DSi-capable nrioTool.nds alongside NCard.exe.
 
+## Getting a dump onto Windows
+
+1. In **Dump Cart Data**, choose **Quick NAND sample** or **Full NAND dump to DSi SD**. Both save main data only. Wait for completion, then close the emulator.
+2. Run **Export-Dumps.cmd** beside NCard.exe. No reader is needed for export.
+3. Open the numbered export folder under **EeviCart-Lab**. The quick sample is `nrio_data.bin`, the full dump is `nrio-full.bin`, the logical FAT backup is `nrio_fatimage_dump.bin`, and the map is `udisk-map.bin`. Numbered copies are included. Unfinished `.part` files stay on the virtual SD.
+
+Every export copies all matching dumps to fresh folders. Allow room for both the virtual SD and the exported files. Keep dumps private.
+
+The Windows reader now uses a separate 3 GiB FAT32 image, `EeviCart-Lab/dsi-dumps.img`. It grows on disk as needed. The older `dsi-lab.img` stays untouched. To retrieve old dumps, put the new kit alongside the original EeviCart-Lab folder and run the exporter. It reads both images without writing to them.
+
+The `.idx` SIZE field is in bytes. Keep the image and index together. Editing SIZE is unsafe because a size mismatch can trigger reformatting. To start fresh, close the emulator and move both files to a backup folder.
+
 ## What persists
 
 * The reader resets the slot and checks the DSGB header, NAND ID and addressing. It sends only fixed identification and read sequences. Guest commands never go to USB.
 * Virtual NAND changes disappear on exit. Physical SRAM is never read or written. Simulated SRAM starts empty, so pending saves and battery checks do not reflect the actual cartridge. Do not use this session to recover SRAM, verify physical repairs or test physical save retention.
-* Windows keeps the virtual SD in `EeviCart-Lab/dsi-lab.img` in the working directory. Files copied to it can contain private data. Use separate folders for separate test runs.
+* The Windows virtual SD persists in the working directory. Files copied to it can contain private data. Use separate folders for separate test runs.
 * Persistent cartridge journals and checkpoints are unavailable in reader mode. USB round-trip time affects wall-clock speed. Emulator timing results do not measure cartridge latency.
 
 ## Linux

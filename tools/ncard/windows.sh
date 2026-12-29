@@ -24,6 +24,6 @@ x86_64-w64-mingw32-gcc-posix -std=c11 -O2 -static -s -Itools/ncard/format tools/
 tools/ncard/boot/build.sh
 cp tools/ncard/boot/BootLab.nds "$out/"
 sed 's/$/\r/' tools/ncard/Run-NCard.cmd > "$out/Run-NCard.cmd"
-for script in Run-EeviCart Direct-XuluDisk Trace-Boot Test-USB Run-DSi Run-1GiB Run-2GiB; do
+for script in Export-Dumps Run-EeviCart Direct-XuluDisk Trace-Boot Test-USB Run-DSi Run-1GiB Run-2GiB; do
     sed 's/$/\r/' "tools/ncard/$script.cmd" > "$out/$script.cmd"
 done

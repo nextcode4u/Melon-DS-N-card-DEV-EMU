@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <atomic>
 #include <vector>
+#include "eevi-sd.h"
 
 static std::atomic<bool> running{true};
 namespace melonDS::Platform
@@ -173,6 +174,7 @@ static LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l)
 }
 int main(int argc, char **argv)
 {
+    if (argc==2 && !std::strcmp(argv[1],"--export-dumps")) return eevi::exportDumps();
     if (argc < 3 || argc > 4)
     {
         puts("Usage: NCard.exe IMAGE_DIRECTORY|eevicart:COM5 LAUNCHER [frames]");
@@ -272,8 +274,14 @@ int main(int argc, char **argv)
         args.Firmware=melonDS::Firmware(1);
         args.ARM9iBIOS=std::make_unique<melonDS::DSiBIOSImage>(melonDS::FreeBIOSGetTwlArm9());
         args.ARM7iBIOS=std::make_unique<melonDS::DSiBIOSImage>(melonDS::FreeBIOSGetTwlArm7());
-        melonDS::Platform::sdImage=(dir/"dsi-lab.img").string();
-        args.DSiSDCard.emplace(melonDS::Platform::sdImage,256ULL<<20,false);
+        auto sdPath=dir/(live ? eevi::image : "dsi-lab.img");
+        if (live && !eevi::ready(sdPath)) {
+            puts("Unexpected dump SD or index. Keep both files together. Move them aside to start a new SD.");
+            return 10;
+        }
+        if (live) puts("3 GiB virtual SD. After closing, run Export-Dumps.cmd to copy completed NAND dumps to Windows.");
+        melonDS::Platform::sdImage=sdPath.string();
+        args.DSiSDCard.emplace(melonDS::Platform::sdImage,live ? eevi::capacity : 256ULL<<20,false);
         nds=std::make_unique<melonDS::DSi>(std::move(args));
     } else nds=std::make_unique<melonDS::NDS>();
     auto cart = melonDS::NDSCart::ParseROM(rom.data(), rom.size());
