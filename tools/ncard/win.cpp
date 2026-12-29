@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Standalone Windows DS test window. No host devices or filesystem passthrough.
+// Standalone Windows DS test window. Optional read-only EeviCart source.
 #include "NDS.h"
 #include "DSi.h"
 #include "Args.h"
@@ -175,14 +175,28 @@ int main(int argc, char **argv)
 {
     if (argc < 3 || argc > 4)
     {
-        puts("Usage: NCard.exe IMAGE_DIRECTORY LAUNCHER [frames]");
+        puts("Usage: NCard.exe IMAGE_DIRECTORY|eevicart:COM5 LAUNCHER [frames]");
         return 2;
     }
     namespace fs = std::filesystem;
-    fs::path dir = argv[1];
+    const bool live = std::string(argv[1]).rfind("eevicart:",0)==0;
+    fs::path dir = live ? "EeviCart-Lab" : argv[1];
+    if (live)
+    {
+        std::error_code error;
+        fs::create_directories(dir,error);
+        if (error) return 2;
+        for (auto key : {"MELONDS_NCARD_USB","MELONDS_NCARD_USB_TEST","MELONDS_NCARD_BOOT",
+                         "MELONDS_NCARD_FORK","MELONDS_NCARD_STATE","MELONDS_NCARD_ID"})
+            _putenv_s(key,"");
+        _putenv_s("MELONDS_NCARD",argv[1]);
+        _putenv_s("MELONDS_NCARD_DSI","1");
+        _putenv_s("MELONDS_NCARD_LAB_SD","1");
+        puts("EeviCart read-only. Virtual NAND changes and simulated SRAM disappear on exit.");
+    }
     std::string id;
-    std::ifstream(dir / "id.txt") >> id;
-    _putenv_s("MELONDS_NCARD", (dir / "nand.bin").string().c_str());
+    if (!live) std::ifstream(dir / "id.txt") >> id;
+    if (!live) _putenv_s("MELONDS_NCARD", (dir / "nand.bin").string().c_str());
     auto overlay = dir / "changes.ncs";
     const char* branch = std::getenv("MELONDS_NCARD_FORK");
     if (branch && *branch)
@@ -195,12 +209,12 @@ int main(int argc, char **argv)
     const char* board = std::getenv("MELONDS_NCARD_USB");
     bool simulated = board && (!std::strcmp(board,"d12") || !std::strcmp(board,"d14"))
                       && test && std::strcmp(test,"1")==0;
-    _putenv_s("MELONDS_NCARD_STATE", simulated ? "" : overlay.string().c_str());
-    _putenv_s("MELONDS_NCARD_ID", id.c_str());
+    if (!live) _putenv_s("MELONDS_NCARD_STATE", simulated ? "" : overlay.string().c_str());
+    if (!live) _putenv_s("MELONDS_NCARD_ID", id.c_str());
     std::vector<unsigned char> rom;
     if (std::string(argv[2]) == "@installed")
     {
-        if (simulated) return 2; // no firmware in the volatile base
+        if (live || simulated) return 2; // no firmware in the volatile base
         auto dev = melonDS::NDSCart::NCard::FromEnv();
         if (!dev)
             return 4;
@@ -236,7 +250,7 @@ int main(int argc, char **argv)
     else
     {
         std::ifstream app(argv[2], std::ios::binary | std::ios::ate);
-        if (id.empty() || !app || app.tellg() < 512 || app.tellg() > 0x2000000)
+        if ((!live && id.empty()) || !app || app.tellg() < 512 || app.tellg() > 0x2000000)
         {
             puts("Invalid image directory or launcher");
             return 2;
@@ -271,6 +285,17 @@ int main(int argc, char **argv)
     if (!nds->NDSCartSlot.HasNCard())
         return 4;
     nds->Start();
+    // A bounded reader smoke run uses no host input or window.
+    if (live && argc == 4)
+    {
+        const unsigned frames = std::stoul(argv[3]);
+        for (unsigned i=0; i<frames; ++i)
+        {
+            nds->RunFrame();
+            if (nds->NDSCartSlot.NCardReaderFailed()) return 9;
+        }
+        return 0;
+    }
     WNDCLASSA wc{};
     wc.lpfnWndProc = windowProc;
     wc.hInstance = GetModuleHandle(nullptr);
@@ -280,7 +305,7 @@ int main(int argc, char **argv)
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT rect{0, 0, 512, 768};
     AdjustWindowRect(&rect, style, false);
-    HWND h = CreateWindowA("NCard", twl ? "melonDS | N-Card lab | DSi" : "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
+    HWND h = CreateWindowA("NCard", live ? "EeviCart | Read-only cart | Simulated SRAM" : twl ? "melonDS | N-Card lab | DSi" : "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
                            CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr,
                            nullptr, wc.hInstance, nullptr);
     if (!h)
@@ -302,7 +327,7 @@ int main(int argc, char **argv)
             DispatchMessage(&msg);
         }
         const bool saveKey = down(VK_F5), loadKey = down(VK_F8);
-        if (twl && (saveKey || loadKey)) SetWindowTextA(h,"N-Card lab | DSi checkpoints disabled (external SD)");
+        if (!live && twl && (saveKey || loadKey)) SetWindowTextA(h,"N-Card lab | DSi checkpoints disabled (external SD)");
         if (!twl && saveKey && !wasSave && !loadKey)
         {
             auto slot = std::make_unique<melonDS::Savestate>();
@@ -338,6 +363,7 @@ int main(int argc, char **argv)
         else
             nds->ReleaseScreen();
         nds->RunFrame();
+        if (nds->NDSCartSlot.NCardReaderFailed()) return 9;
         if (simulated && i >= 600) break;
         void* frames[2]{};
         if (!nds->GPU.GetFramebuffers(&frames[0], &frames[1])) continue;

@@ -18,3 +18,5 @@ bash "$PWD/retail-test.sh"
 python3 trace-test.py
 python3 map-report-test.py
 bash map-check-test.sh
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/eevi-test" eevi-test.cpp ../../src/NCard.cpp
+python3 eevi-test.py "$tmp/eevi-test"

@@ -72,6 +72,7 @@ public:
     bool NCardState(Savestate* file);
     void AdvanceNCard(u64 now) noexcept;
     void LogNCardActivity(unsigned frame) const noexcept;
+    bool NCardReaderFailed() const noexcept;
     bool NCardHandoff() const noexcept;
     bool HasNCard() const noexcept { return bool(NCardDevice); }
     void Reset() noexcept;

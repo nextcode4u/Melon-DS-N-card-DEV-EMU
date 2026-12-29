@@ -705,6 +705,11 @@ void NDSCartSlot::LogNCardActivity(unsigned frame) const noexcept
     if (NCardDevice) NCardDevice->LogActivity(frame);
 }
 
+bool NDSCartSlot::NCardReaderFailed() const noexcept
+{
+    return NCardDevice && NCardDevice->ReaderFailed();
+}
+
 bool NDSCartSlot::NCardHandoff() const noexcept
 {
     return NCardDevice && NCardDevice->InHandoff() && std::getenv("MELONDS_NCARD_BOOT");

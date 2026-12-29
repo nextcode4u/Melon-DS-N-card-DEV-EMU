@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "NCard.h"
+#include "NCardEevi.h"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
@@ -58,50 +59,30 @@ std::unique_ptr<NCard> NCard::FromEnv()
 std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *journal)
 {
     auto dev = std::unique_ptr<NCard>(new NCard);
-    FILE *f = dev->base = std::fopen(image, "rb");
-    if (!f || NC_SEEK(f, 0, SEEK_END))
-        return {};
-    auto size = NC_TELL(f);
-    if (size <= 0 || size % Record || size / Record > 1048576)
-        return {};
-    dev->pages = size / Record;
-    unsigned scale = 0;
-    if (!id)
-    {
-        for (unsigned n = 0; n < 5; n++)
-            if (dev->pages == (65536u << n))
-                id = 0x950000ecu | (unsigned("\xf1\xda\xdc\xd3\xd5"[n] & 255) << 8);
+    if (!image) return {};
+    if (!std::strncmp(image,"eevicart:",9)) {
+        if (!image[9] || (journal && *journal)) {
+            std::fprintf(stderr,"EeviCart requires an explicit port and a volatile session.\n");
+            return {};
+        }
+        dev->reader=std::make_unique<EeviReader>();
+        if (!dev->reader->openPort(image+9) || !dev->reader->probe()) return {};
+        if (id && id!=dev->reader->id) return {};
+        id=dev->reader->id;
+        dev->pages=dev->reader->pages;
+    } else {
+        FILE *f = dev->base = std::fopen(image, "rb");
+        if (!f || NC_SEEK(f, 0, SEEK_END)) return {};
+        auto size = NC_TELL(f);
+        if (size <= 0 || size % Record || size / Record > 1048576) return {};
+        dev->pages = size / Record;
+        if (!id) {
+            for (unsigned n = 0; n < 5; n++)
+                if (dev->pages == (65536u << n))
+                    id = 0x950000ecu | (unsigned("\xf1\xda\xdc\xd3\xd5"[n] & 255) << 8);
+        }
+        if (dev->pages != EeviReader::pageCount(id)) return {};
     }
-    switch ((id >> 8) & 255)
-    {
-    case 0x74:
-    case 0x79:
-    case 0xc1:
-    case 0xf1:
-        scale = 1;
-        break;
-    case 0x71:
-    case 0xca:
-    case 0xda:
-        scale = 2;
-        break;
-    case 0xcc:
-    case 0xdc:
-        scale = 4;
-        break;
-    case 0xc3:
-    case 0xd3:
-        scale = 8;
-        break;
-    case 0xc5:
-    case 0xd5:
-        scale = 16;
-        break;
-    default:
-        return {};
-    }
-    if (dev->pages != scale * 65536 || !std::memchr("\xec\xad\x2c\x98", id & 255, 4))
-        return {};
     dev->chip = id;
     auto parameter = [](const char *key, uint32_t& value, uint32_t maximum) {
         const char *arg = std::getenv(key);
@@ -134,7 +115,7 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
 
 NCard::~NCard()
 {
-    if (base) CancelPending();
+    if (base || reader) CancelPending();
     if (log)
         std::fclose(log);
     if (base)
@@ -171,8 +152,9 @@ const NCard::Page *NCard::Load(uint32_t page)
     {
         if (erased.count(page / block))
             cache.fill(255);
-        else if (NC_SEEK(base, int64_t(page) * Record, SEEK_SET) ||
-                 std::fread(cache.data(), 1, Record, base) != Record)
+        else if (reader ? !reader->readPage(page,cache.data()) :
+                 (NC_SEEK(base, int64_t(page) * Record, SEEK_SET) ||
+                  std::fread(cache.data(), 1, Record, base) != Record))
         {
             ioError = true;
             return nullptr;
@@ -201,6 +183,7 @@ bool NCard::Read(uint32_t addr, Byte *out, unsigned n)
 
 bool NCard::Identify()
 {
+    if (!base) return false; // Live media cannot back a persistent checkpoint.
     if (identified) return true;
     if (NC_SEEK(base, 0, SEEK_SET))
         return false;

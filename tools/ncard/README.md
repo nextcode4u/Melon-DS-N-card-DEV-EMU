@@ -1,5 +1,7 @@
 # N-Card lab tools
 
+[Read a physical N-Card with EeviCart](EEVICART.md)
+
 [Windows setup](WINDOWS.md) · [Linux setup](GUIDE.md#start-here) · [DSi mode](DSI.md)
 
 | Task | Guide |

@@ -11,6 +11,7 @@
 #include <vector>
 
 namespace melonDS::NDSCart {
+class EeviReader;
 class NCard {
 public:
     using Byte = uint8_t;
@@ -32,6 +33,7 @@ public:
     // Advance independently of polling, including while the CPUs sleep.
     void Advance(uint64_t now);
     void LogActivity(unsigned frame) const noexcept;
+    bool ReaderFailed() const noexcept { return reader && ioError; }
     bool InHandoff() const noexcept { return handoff; }
 
     // -1 delegates to the ordinary cartridge; 0 reads, 1 writes.
@@ -68,6 +70,9 @@ private:
     std::array<uint64_t,3> counts{};
     bool ConfigureTiming();
     Mode mode=Mode::Idle;
+    // A physical reader supplies base pages only. Never forward commands,
+    // guest writes or SPI operations to it.
+    std::unique_ptr<EeviReader> reader;
     FILE *base=nullptr,*log=nullptr;
     std::unordered_map<uint32_t,Page> overlay;
     std::unordered_map<uint32_t,uint32_t> erased;
