@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "NCardLab.h"
+#include "NCardPorts.h"
 #include <QtWidgets>
 #include <QProcess>
 #include <QTemporaryDir>
@@ -13,7 +14,8 @@ using Action=std::function<void()>;
 class Workbench final : public QDialog {
     QTabWidget *tabs=new QTabWidget;
     QLineEdit *folder=new QLineEdit;
-    QLineEdit *port=new QLineEdit;
+    PortPicker *port;
+    QWidget *portBar=new QWidget;
     QComboBox *branch=new QComboBox;
     QComboBox *size=new QComboBox;
     QComboBox *launch=new QComboBox;
@@ -92,11 +94,13 @@ class Workbench final : public QDialog {
         lock.setStaleLockTime(0);
         if (!lock.tryLock()) {message("Workspace busy or read-only. Close other sessions first.");return;}
         working=true;
+        portBar->setEnabled(false);
         busy->show();
         tabs->setDisabled(true);settings->setDisabled(true);
         bool ok=action();
         tabs->setEnabled(true);settings->setEnabled(true);
         busy->hide();working=false;
+        portBar->setEnabled(true);
         message(ok?"Done.":"Stopped. Review the log above.");
         refresh();
     }
@@ -239,9 +243,9 @@ class Workbench final : public QDialog {
         message("Select a virtual cart folder containing nand.bin, id.txt and a journal.");return false;
     }
     bool connectPort() {
-        auto p=port->text().trimmed();
-        if (p.isEmpty()) {message("Enter the reader port first.");return false;}
-        port->setText(p);prefs.setValue("port",p);return true;
+        auto p=port->portName().trimmed();
+        if (p.isEmpty()) {message("Select or enter the EeviCart port first.");return false;}
+        prefs.setValue("port",p);return true;
     }
     bool play(QString source,QString name,QString title,bool physical=false) {
         const bool reader=!source.isEmpty();
@@ -255,7 +259,7 @@ class Workbench final : public QDialog {
             rom=target;
         }
         QProcessEnvironment env;
-        env.insert("MELONDS_NCARD",reader ? source+port->text() : "nand.bin");
+        env.insert("MELONDS_NCARD",reader ? source+port->portName() : "nand.bin");
         env.insert("MELONDS_LAB_SESSION",title);
         if (physical) env.insert("MELONDS_LAB_WRITE","1");
         if (!reader) {
@@ -334,23 +338,23 @@ class Workbench final : public QDialog {
         QProcessEnvironment env;
         QStringList args={"drive",letter,write?"rw":"ro"};
         if (physical) {
-            if (!QRegularExpression("^COM[1-9][0-9]{0,2}$",QRegularExpression::CaseInsensitiveOption)
-                    .match(port->text()).hasMatch()) {
+            if (!QRegularExpression("^COM[1-9][0-9]{0,4}$",QRegularExpression::CaseInsensitiveOption)
+                    .match(port->portName()).hasMatch()) {
                 message("Enter the COM port of your EeviCart reader.");return;
             }
             if (write) {
 #ifdef NCARD_EEVI_SERVICE
                 if (QMessageBox::warning(this,"Allow physical N-Card writes?",
                     "Windows and other apps can change or delete files on the cartridge in "+
-                    port->text()+". Back up first. Never accept a Windows format or repair prompt. "
+                    port->portName()+". Back up first. Never accept a Windows format or repair prompt. "
                     "Close files and eject here before unplugging. Continue?",
                     QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
-                env.insert("MELONDS_LAB_DRIVE_WRITE",port->text());
+                env.insert("MELONDS_LAB_DRIVE_WRITE",port->portName());
 #else
                 message("Physical writes require a service build.");return;
 #endif
             }
-            args<<"reader"<<port->text();
+            args<<"reader"<<port->portName();
         } else args<<"virtual"<<chip()<<journal();
         allowWrite->setChecked(false);
         message("Mounting drive "+letter+". Keep the reader connected until ejection finishes.");
@@ -366,11 +370,7 @@ class Workbench final : public QDialog {
             if (!QDir(letters->itemText(i)+":/").exists()) {letters->setCurrentIndex(i);break;}
         row->addWidget(letters); row->addWidget(allowWrite);
         f->addRow("Drive letter",row);
-        auto drivePort=new QLineEdit(port->text());
-        drivePort->setPlaceholderText("COM5");
-        connect(drivePort,&QLineEdit::textChanged,port,&QLineEdit::setText);
-        connect(port,&QLineEdit::textChanged,drivePort,&QLineEdit::setText);
-        f->addRow("Serial port",drivePort);
+        portRow(f);
         f->addRow("EeviCart",button("Mount physical N-Card…",[this]{mountDrive(true);}));
         f->addRow("",note("Physical writes are experimental and limited to the tested DS-Linker service profile. "
             "Keep enough space in the workspace for block backups."));
@@ -379,27 +379,34 @@ class Workbench final : public QDialog {
             "Never format the drive. Wait for Done before removing a reader."));
     }
 #endif
+    void portRow(QFormLayout *form) {
+        auto row=new QHBoxLayout;
+        auto label=new QLabel("Serial &port");
+        label->setBuddy(port);
+        form->addRow(label,row);
+        if (!portBar->parentWidget()) row->addWidget(portBar);
+        connect(tabs,&QTabWidget::currentChanged,form,[this,row](int) {
+            if (tabs->currentWidget()!=row->parentWidget()) return;
+            if (!row->count()) row->addWidget(portBar);
+            portBar->show();
+            port->updatePorts(serialPorts());
+        });
+    }
     void readerPage() {
         auto f=tab("EeviCart","Insert the cartridge and close the reader’s desktop app. The standard session reads physical NAND and uses empty simulated SRAM. Changes disappear on exit.");
         auto bar=new QHBoxLayout;
-#ifdef _WIN32
-        port->setPlaceholderText("COM5");
-#else
-        port->setPlaceholderText("/dev/ttyACM0");
-#endif
-        port->setText(prefs.value("port").toString());
-        bar->addWidget(port);
+        portRow(f);
         auto probe=[this](bool map) {
             job([this,map] {
                 if (!connectPort()) return false;
-                QStringList args={"probe",port->text()};
+                QStringList args={"probe",port->portName()};
                 if (map) args<<"--check-map";
                 return run(args);
             });
         };
         bar->addWidget(button("Check reader",[probe]{probe(false);}));
         bar->addWidget(button("Check B7 map",[probe]{probe(true);}));
-        f->addRow("Serial port",bar);
+        f->addRow("Reader checks",bar);
         f->addRow("",button("Open nrioTool · Read only",[this]{
             job([this]{return play("eevicart:","nrioTool.nds","EeviCart read only · Simulated SRAM");});
         }));
@@ -411,17 +418,17 @@ class Workbench final : public QDialog {
         }));
         auto battery=new QHBoxLayout;
         battery->addWidget(button("Save baseline",[this]{
-            job([this]{return connectPort() && run({"battery",port->text()});});
+            job([this]{return connectPort() && run({"battery",port->portName()});});
         }));
         battery->addWidget(button("Compare baseline…",[this]{
             auto dir=QFileDialog::getExistingDirectory(this,"Select a baseline with RAM0.BIN and RAM1.BIN",root());
-            if (!dir.isEmpty()) job([&]{return connectPort() && run({"battery",port->text(),dir});});
+            if (!dir.isEmpty()) job([&]{return connectPort() && run({"battery",port->portName(),dir});});
         }));
         f->addRow("Battery",battery);
         f->addRow("",button("Physical writes…",[this]{
             if (!connectPort()) return;
             if (QMessageBox::warning(this,"Enable physical cartridge writes?",
-                "nrioTool will be able to change NAND and SRAM on "+port->text()+
+                "nrioTool will be able to change NAND and SRAM on "+port->portName()+
                 ". Use a disposable DS-Linker. Disconnecting during a write can damage the cart. Continue?",
                 QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)==QMessageBox::Yes)
                 job([this]{return play("eeviwrite:","nrioTool.nds","PHYSICAL WRITES ON · NAND + SRAM",true);});
@@ -572,11 +579,25 @@ public:
         }));
         connect(folder,&QLineEdit::editingFinished,this,[this]{refresh();});
         main->addWidget(settings);main->addWidget(state);
+        // One selector serves both pages, including manually entered ports.
+        port=new PortPicker(prefs.value("port").toString());
+        auto serial=new QHBoxLayout(portBar);
+        serial->setContentsMargins(0,0,0,0);
+        serial->addWidget(port,1);
+        serial->addWidget(button("Refresh",[this]{port->updatePorts(serialPorts(),true);}));
+        port->updatePorts({},true);
         virtualPage();readerPage();filesPage();diagnosticsPage();
 #ifdef NCARD_EXPLORER
         drivePage();
 #endif
         tabs->setCurrentIndex(page);main->addWidget(tabs,1);
+        auto scan=new QTimer(this);
+        connect(scan,&QTimer::timeout,this,[this]{
+            if (!working && portBar->isVisible() && !port->view()->isVisible() &&
+                QApplication::activeModalWidget()==this)
+                port->updatePorts(serialPorts());
+        });
+        scan->start(2000);
         busy->setRange(0,0);busy->hide();main->addWidget(busy);
         log->setReadOnly(true);log->setMaximumBlockCount(300);
         log->setMinimumHeight(78);log->setMaximumHeight(128);

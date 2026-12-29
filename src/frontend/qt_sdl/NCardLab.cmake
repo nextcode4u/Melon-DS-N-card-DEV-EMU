@@ -6,8 +6,11 @@ set(NCARD_PAYLOAD_DIR "" CACHE PATH "Directory with nrioTool.nds, BootLab.nds, X
 set(NRIO_SOURCE "" CACHE PATH "Optional nrioTool source checkout for the FAT rebuilder")
 if(NCARD_LAB)
     set(lab "${CMAKE_SOURCE_DIR}/tools/ncard")
-    target_sources(melonDS PRIVATE NCardLab.cpp NCardLabTools.cpp
+    target_sources(melonDS PRIVATE NCardLab.cpp NCardLabTools.cpp NCardPorts.cpp
         "${lab}/format/runtime.c" "${lab}/format/updater.c" "${lab}/format/payload.c")
+    if(WIN32)
+        target_link_libraries(melonDS PRIVATE setupapi advapi32)
+    endif()
     target_include_directories(melonDS PRIVATE "${lab}")
     set_source_files_properties("${lab}/image.c" PROPERTIES INCLUDE_DIRECTORIES "${lab}/format")
     target_compile_definitions(melonDS PRIVATE NCARD_LAB)

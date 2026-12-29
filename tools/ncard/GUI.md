@@ -20,7 +20,9 @@ DSi sessions use a 3 GiB virtual SD. Keep its image and companion `.idx` togethe
 
 ## Connect a physical cart
 
-Close the EeviCart desktop app. In **EeviCart**, enter the reader port, select **Check reader** and try **Open nrioTool · Read only** first. The SRAM baseline and comparison tools let you check retention across a power cycle.
+Close the EeviCart desktop app. **EeviCart** and **Mount drive** share a serial port dropdown. melonDS checks USB product names every two seconds while either page is open and idle. A single EeviCart is selected automatically. If several are connected, choose the right one from the list. You can also type a port or use **Refresh** to return to automatic selection. Discovery sends no serial commands.
+
+In **EeviCart**, select **Check reader** and try **Open nrioTool · Read only** first. The SRAM baseline and comparison tools let you check retention across a power cycle.
 
 **Physical writes** is experimental and requires a service build and explicit confirmation. It can overwrite real NAND and SRAM. Back up the cart first and keep the reader connected until the session closes. Read the [service notes](SERVICE.md) before using it.
 
@@ -28,7 +30,7 @@ Close the EeviCart desktop app. In **EeviCart**, enter the reader port, select *
 
 Use **N-Card → Mount drive** on Windows x64 with [WinFsp 2.1](https://github.com/winfsp/winfsp/releases/tag/v2.1) installed in its default location. Only the Explorer feature needs the system driver.
 
-1. Choose an unused drive letter. For EeviCart, close its desktop app and enter the COM port. For a virtual cart, first choose the workspace and journal under **Virtual cart**.
+1. Choose an unused drive letter. For EeviCart, close its desktop app and check the selected COM port. For a virtual cart, first choose the workspace and journal under **Virtual cart**.
 2. Leave **Read and write** unchecked for browsing and backups. To change files, check it and select **Mount physical N-Card** or **Mount selected journal**. Physical writes require separate confirmation each time.
 3. Select **Open drive** to copy files in Explorer. Close files when done, select **Eject drive** in melonDS and wait for **Done** before unplugging the reader or swapping carts.
 
