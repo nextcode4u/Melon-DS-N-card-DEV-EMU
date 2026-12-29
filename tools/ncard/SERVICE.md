@@ -29,3 +29,13 @@ Both modes use the 3 GiB virtual SD described in EEVICART.md. The emulator refre
 ## Developer build
 
 Run tools/ncard/windows.sh first, then tools/ncard/build-service.sh with the same Windows build directory. Only the second command builds the service executable. Do not define the service macro globally or distribute this executable as the ordinary launcher.
+
+## Check battery retention without starting a game
+
+1. With the same DS-Linker in the reader and the desktop app closed, run `NCard-Service.exe --battery COM5`. Note the new EeviBackup-N folder printed after verification. Keep it private.
+2. Disconnect the reader completely. Record the time. Leave it unplugged for the interval you want to test. An overnight or longer check can catch a problem missed by a short test.
+3. Reconnect the same cart without launching a game. Run `NCard-Service.exe --battery COM5 EeviBackup-1`, substituting your actual baseline folder. A verified nrioTool BATTnnn folder also works.
+
+Both commands are read-only on the cartridge. They save a fresh physical SRAM snapshot to the PC. The comparison checks two exact 256 KiB baseline files, reports changed bytes, bits and first offset, and leaves the originals intact. Exit codes are 0 for a verified baseline or match, 1 for changes, and 2 for an inconclusive check. A uniform baseline cannot establish retention. A uniform result after a nonuniform baseline is reported as a change.
+
+A match covers only the time tested. Neither elapsed time between files nor a reader reset proves the cartridge spent that time unpowered. The reader cannot distinguish identical cart models, infer battery voltage or rule out other causes of a changed save.

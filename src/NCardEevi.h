@@ -50,6 +50,7 @@ class EeviReader {
     bool failed=false, attached=false;
 #ifdef NCARD_EEVI_SERVICE
     bool serviceBoard=false;
+    friend struct EeviBattery;
 #endif
 #ifdef _WIN32
     HANDLE fd=INVALID_HANDLE_VALUE;

@@ -17,6 +17,9 @@
 #include <atomic>
 #include <vector>
 #include "eevi-sd.h"
+#ifdef NCARD_EEVI_SERVICE
+#include "eevi-battery.h"
+#endif
 
 static std::atomic<bool> running{true};
 namespace melonDS::Platform
@@ -179,6 +182,10 @@ static LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l)
 int main(int argc, char **argv)
 {
     if (argc==2 && !std::strcmp(argv[1],"--export-dumps")) return eevi::exportDumps();
+#ifdef NCARD_EEVI_SERVICE
+    if ((argc==3 || argc==4) && !std::strcmp(argv[1],"--battery"))
+        return melonDS::NDSCart::EeviBattery::run(argv[2],argc==4?argv[3]:nullptr);
+#endif
     if (argc < 3 || argc > 4)
     {
         puts("Usage: NCard.exe IMAGE_DIRECTORY|eevicart:COM5 LAUNCHER [frames]");

@@ -22,3 +22,5 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/eevi-test" eevi-test.cpp ../..
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/eevi-scratch" -DNCARD_EEVI_SCRATCH eevi-scratch.cpp ../../src/NCard.cpp
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -DNCARD_EEVI_SERVICE eevi-service-test.cpp ../../src/NCard.cpp -o "$tmp/eevi-service"
 python3 eevi-test.py "$tmp/eevi-test" "$tmp/eevi-scratch" "$tmp/eevi-service"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -DNCARD_EEVI_SERVICE -I../../src eevi-battery-test.cpp -o "$tmp/battery"
+(cd "$tmp"; ./battery)
