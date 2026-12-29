@@ -17,6 +17,8 @@ PY
 for spec in '128 64' '256 128';do
     read -r mib pages <<<"$spec"
     img="$mib.img"
+    ./build "$mib" "$pages" 64 fat "$mib-large.img"
+    fsck.fat -n "$mib-large.img"
     ./build "$mib" "$pages" 32 fat "$img" menu.bin ODD.NDS EVEN.NDS ODD.4MB
     fsck.fat -n "$img"
     for pair in 'menu.bin XMENU.DAT' 'stock.bin DSYSTEM/XMENU.BAK' 'codes.dat DSYSTEM/USRCHEAT.DAT' 'ODD.NDS ODD.NDS' 'EVEN.NDS EVEN.NDS' 'ODD.4MB ODD.4MB';do
