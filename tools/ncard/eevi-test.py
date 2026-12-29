@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Pseudo-terminal reader. Reject any command outside the fixed read set."""
+"""Pseudo-terminal reader. Reject commands outside each test mode’s protocol."""
 import os
 import pty
 import select
 import struct
 import subprocess
 import sys
+import tempfile
 import zlib
 
 
@@ -16,11 +17,18 @@ def u32(value):
 def run(program, case):
     master, slave = pty.openpty()
     mode = {"ok": "ok", "disconnect": "disconnect"}.get(case, "reject")
+    service = case.startswith("service")
+    ram = bytearray(range(256))*1024
+    writes = 0
+    target = 0x10000 if service else 0x780
+    if service:
+        mode = case
     scratch = case.startswith("scratch")
     options = ["--test-erased-block=3C0000"] if scratch else [mode]
     if case == "scratch-preview":
         options = []
-    proc = subprocess.Popen([program, os.ttyname(slave), *options])
+    work = tempfile.TemporaryDirectory()
+    proc = subprocess.Popen([os.path.abspath(program), os.ttyname(slave), *options], cwd=work.name)
     staged = bytearray()
     stored = None
     status = False
@@ -47,13 +55,13 @@ def run(program, case):
             assert read(1) == b"\xaa"
             header = read(6)
             op, seq, size = struct.unpack("<BBI", header)
-            assert seq == 0 and (size <= 15 or (scratch and op == 21 and size == 527))
+            assert seq == 0 and (size <= 15 or ((scratch or service) and op == 21 and size == 527) or (service and op == 0x41 and size == 139))
             args = read(size)
             assert read(4) == u32(zlib.crc32(header+args))
             if op == 0:
                 info = bytearray(77)
                 info[51] = int(case != "empty")
-                info[53] = 7
+                info[53] = 8 if case=="service-firmware" else 7
                 info[61:66] = b"ECR01"
                 reply(0, info, case == "crc")
                 injected = case in ("empty", "crc")
@@ -62,8 +70,27 @@ def run(program, case):
                 assert args == b"\0" and not injected
                 reply(9, b"\1")
                 continue
+            if service and op in (0x31, 0x41):
+                addr, length = struct.unpack_from("<II", args)
+                assert addr+length <= len(ram)
+                if op == 0x31:
+                    if case=="service-removed" and length==128:
+                        reply(0x60, b"\0")
+                        continue
+                    if case=="service-stale" and length==128:
+                        ram[1]^=1
+                    reply(op,ram[addr:addr+length])
+                else:
+                    assert case in ("service-ok","service-bad-save","service-bad-page","service-bad-erase") and addr == 0 and length == 128
+                    assert args[8:11]==bytes([3,128,0])
+                    writes += 1
+                    if case != "service-bad-save":
+                        ram[:128]=args[11:]
+                        assert ram[2]==170
+                    reply(op,b"\x00")
+                continue
             if op == 21:
-                assert scratch and options and row == 0x780
+                assert (scratch or service) and options and row == target
                 assert args[0] == 0xd3 and args[8:15] == u32(512) + bytes([8, 0, 4])
                 assert args[-1] == 255
                 staged.extend(args[7:8]+args[15:-1])
@@ -77,35 +104,43 @@ def run(program, case):
             cmd, sub, arg = args[:3]
             count = int.from_bytes(args[8:10], "little")
             data = bytearray(count)
-            if cmd == 0:
+            if service and cmd in (0xc1,0x66):
+                pass
+            elif service and cmd == 0 and sub == 8:
+                start=int.from_bytes(args[1:5],"big")//2-0x4000000
+                data[::2]=ram[start:start+256]
+                if case=="service-unstable":
+                    data[0]^=1
+            elif cmd == 0:
+                data[8:12]=u32(0x10830000)
                 data[12:16] = b"DSGB"
             elif cmd == 0xd1:
-                if scratch and sub in (0x44, 0x53):
+                if (scratch or service) and sub in (0x44, 0x53):
                     assert options
                     if sub == 0x44:
-                        assert row == 0x780 and 2048 <= len(staged) < 2112
+                        assert row == target and 2048 <= len(staged) < 2112
                         staged.extend(args[2:6])
                     else:
-                        assert programmed and count == 3 and args[2:6] == u32(0x780)
+                        assert programmed and count == 3 and args[2:6] == u32(target)
                         row = int.from_bytes(args[2:6], "little")
                     reply(op, data)
                     continue
                 assert sub in (0x61, 0x51, 0x52, 0x55)
                 if sub == 0x61:
                     status = arg == 0x70
-                    if scratch and arg in (0x80, 0x10, 0x70, 0x60, 0xd0):
+                    if (scratch or service) and arg in (0x80, 0x10, 0x70, 0x60, 0xd0):
                         assert options and case != "scratch-occupied"
                         if arg == 0x10:
-                            assert row == 0x780 and len(staged) == 2112 and not programmed
+                            assert row == target and len(staged) == 2112 and not programmed
                             programmed = True
                             stored = staged
-                            if case == "scratch-wrong":
+                            if case in ("scratch-wrong","service-bad-page"):
                                 stored[32] ^= 1
                                 injected = True
                         elif arg in (0x60, 0xd0):
-                            assert case == "scratch-ok" and stored
+                            assert case in ("scratch-ok","service-ok","service-bad-erase") and stored
                             if arg == 0xd0:
-                                assert row == 0x780
+                                assert row == target
                                 stored = None
                                 erased = True
                     else:
@@ -129,10 +164,13 @@ def run(program, case):
             elif cmd == 0xd0:
                 page = bytearray(2112)
                 page[:4] = u32(row)
+                page[1032:1036]=u32(0x10830000)
                 page[1036:1040] = b"DSGB"
                 page[-1] = 0xab
-                if scratch and 0x780 <= row < 0x800:
-                    page = stored if row == 0x780 and stored else bytearray([255])*2112
+                if (scratch or service) and target <= row < target+128:
+                    page = stored if row == target and stored else bytearray([255])*2112
+                    if erased and case=="service-bad-erase" and row==target+127:
+                        page[13] = 0
                     if case == "scratch-occupied" and row == 0x7ff:
                         page[-1] = 0
                         injected = True
@@ -144,6 +182,12 @@ def run(program, case):
             else:
                 assert cmd in (0x90, 0x9f)
             reply(op, data)
+        if service:
+            assert proc.returncode == 0
+            assert writes == int(case in ("service-ok","service-bad-save","service-bad-page","service-bad-erase"))
+            assert programmed == (case in ("service-ok","service-bad-page","service-bad-erase"))
+            assert erased == (case in ("service-ok","service-bad-erase"))
+            return
         if scratch:
             assert (proc.returncode == 0) == (case in ("scratch-preview","scratch-ok"))
             assert programmed == (case in ("scratch-ok", "scratch-wrong"))
@@ -157,6 +201,7 @@ def run(program, case):
         proc.wait()
         os.close(master)
         os.close(slave)
+        work.cleanup()
 
 
 for scenario in ("ok", "crc", "empty", "alias", "disconnect"):
@@ -168,3 +213,10 @@ if len(sys.argv)>2:
     for scenario in ("scratch-preview","scratch-occupied","scratch-nack","scratch-wrong","scratch-ok"):
         run(sys.argv[2], scenario)
         print("EeviCart PASS", scenario)
+
+if len(sys.argv)>3:
+    for scenario in ("service-unstable","service-protected","service-snapshot","service-bad-save",
+                     "service-removed","service-stale","service-firmware","service-bad-page",
+                     "service-bad-erase","service-ok"):
+        run(sys.argv[3], scenario)
+        print("EeviCart PASS",scenario)

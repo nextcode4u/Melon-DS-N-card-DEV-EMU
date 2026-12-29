@@ -28,7 +28,9 @@ The Windows reader now uses a separate 3 GiB FAT32 image, `EeviCart-Lab/dsi-dump
 
 The `.idx` SIZE field is in bytes. Keep the image and index together. Editing SIZE is unsafe because a size mismatch can trigger reformatting. To start fresh, close the emulator and move both files to a backup folder.
 
-## What persists
+The Windows launcher refreshes the reserved `sd:/nrioTool.nds` in the virtual SD image when you launch nrioTool.nds. This lets the guest find bundled menu and recovery assets.
+
+## What persists in the ordinary build
 
 * The reader resets the slot and checks the DSGB header, NAND ID and addressing. It sends only fixed identification and read sequences. Guest commands never go to USB.
 * Virtual NAND changes disappear on exit. Physical SRAM is never read or written. Simulated SRAM starts empty, so pending saves and battery checks do not reflect the actual cartridge. Do not use this session to recover SRAM, verify physical repairs or test physical save retention.

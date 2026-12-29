@@ -163,10 +163,14 @@ DynamicLibrary *DynamicLibrary_Load(const char *lib) { return {}; }
 void DynamicLibrary_Unload(DynamicLibrary *lib) {}
 void *DynamicLibrary_LoadFunction(DynamicLibrary *lib, const char *name) { return {}; }
 } // namespace melonDS::Platform
+static bool physicalSession=false;
 static LRESULT CALLBACK windowProc(HWND h, UINT m, WPARAM w, LPARAM l)
 {
     if (m == WM_CLOSE)
     {
+        if (physicalSession && MessageBoxA(h,
+            "Close only when nrioTool is idle. Interrupting a write can damage the cartridge. Close now?",
+            "Physical DS-Linker session",MB_YESNO|MB_ICONWARNING|MB_DEFBUTTON2)!=IDYES) return 0;
         running = false;
         return 0;
     }
@@ -181,7 +185,20 @@ int main(int argc, char **argv)
         return 2;
     }
     namespace fs = std::filesystem;
-    const bool live = std::string(argv[1]).rfind("eevicart:",0)==0;
+    const std::string source=argv[1];
+#ifdef NCARD_EEVI_SERVICE
+    const bool physical=source.rfind("eeviwrite:",0)==0;
+    const bool snapshot=source.rfind("eevisave:",0)==0;
+    if (physical && (argc!=3 || std::strcmp(argv[2],"nrioTool.nds"))) {
+        puts("Physical mode requires eeviwrite:COMx nrioTool.nds");
+        return 2;
+    }
+#else
+    constexpr bool physical=false, snapshot=false;
+    if (source.rfind("eeviwrite:",0)==0 || source.rfind("eevisave:",0)==0) return 2;
+#endif
+    physicalSession=physical;
+    const bool live = physical || snapshot || source.rfind("eevicart:",0)==0;
     fs::path dir = live ? "EeviCart-Lab" : argv[1];
     if (live)
     {
@@ -194,7 +211,9 @@ int main(int argc, char **argv)
         _putenv_s("MELONDS_NCARD",argv[1]);
         _putenv_s("MELONDS_NCARD_DSI","1");
         _putenv_s("MELONDS_NCARD_LAB_SD","1");
-        puts("EeviCart read-only. Virtual NAND changes and simulated SRAM disappear on exit.");
+        if (physical) puts("PHYSICAL WRITES ON. NAND and SRAM changes persist. Keep the reader connected.");
+        else if (snapshot) puts("Read-only cartridge. SRAM snapshot. Guest changes disappear on exit.");
+        else puts("EeviCart read-only. Virtual NAND changes and simulated SRAM disappear on exit.");
     }
     std::string id;
     if (!live) std::ifstream(dir / "id.txt") >> id;
@@ -282,6 +301,21 @@ int main(int argc, char **argv)
         if (live) puts("3 GiB virtual SD. After closing, run Export-Dumps.cmd to copy completed NAND dumps to Windows.");
         melonDS::Platform::sdImage=sdPath.string();
         args.DSiSDCard.emplace(melonDS::Platform::sdImage,live ? eevi::capacity : 256ULL<<20,false);
+        // Direct boot alone leaves NitroFS unavailable to nrioTool.
+        // Keep its virtual SD copy in sync before handing the card to the guest.
+        if (live && !_stricmp(fs::path(argv[2]).filename().string().c_str(),"nrioTool.nds")) {
+            constexpr auto name="nrioTool.nds";
+            auto& sd=*args.DSiSDCard;
+            std::vector<unsigned char> back(rom.size()+1);
+            auto matches=[&]() {
+                return sd.ReadFile(name,0,back.size(),back.data())==rom.size() &&
+                    !std::memcmp(rom.data(),back.data(),rom.size());
+            };
+            if (!matches() && (!sd.InjectFile(name,rom.data(),rom.size()) || !matches())) {
+                puts("Could not verify nrioTool.nds on virtual SD. Check available space.");
+                return 11;
+            }
+        }
         nds=std::make_unique<melonDS::DSi>(std::move(args));
     } else nds=std::make_unique<melonDS::NDS>();
     auto cart = melonDS::NDSCart::ParseROM(rom.data(), rom.size());
@@ -313,7 +347,8 @@ int main(int argc, char **argv)
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
     RECT rect{0, 0, 512, 768};
     AdjustWindowRect(&rect, style, false);
-    HWND h = CreateWindowA("NCard", live ? "EeviCart | Read-only cart | Simulated SRAM" : twl ? "melonDS | N-Card lab | DSi" : "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
+    HWND h = CreateWindowA("NCard", physical ? "EeviCart | PHYSICAL WRITES ON | NAND + SRAM" :
+                           snapshot ? "EeviCart | Read only | SRAM snapshot" : live ? "EeviCart | Read-only cart | Simulated SRAM" : twl ? "melonDS | N-Card lab | DSi" : "melonDS | N-Card lab", style | WS_VISIBLE, CW_USEDEFAULT,
                            CW_USEDEFAULT, rect.right - rect.left, rect.bottom - rect.top, nullptr,
                            nullptr, wc.hInstance, nullptr);
     if (!h)

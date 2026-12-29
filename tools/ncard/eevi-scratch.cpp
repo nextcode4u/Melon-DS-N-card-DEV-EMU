@@ -12,46 +12,15 @@ class EeviScratch {
     friend class NCard;
     EeviReader& reader;
     explicit EeviScratch(EeviReader& device): reader(device) {}
-    uint8_t reply[5]{};
+    bool program(unsigned row,const Page& p) {
+        return row>=first && row<end && !(row%block) && reader.program(row,p);
+    }
+    bool erase(unsigned row) {
+        return row>=first && row<end && !(row%block) && reader.erase(row);
+    }
 
     bool read(unsigned row,Page& data) {
         return reader.readPage(row,data.data());
-    }
-    bool op(uint8_t code) {
-        return reader.bus({0xd1,0x61,code},reply);
-    }
-    bool finish(uint8_t code) {
-        if (!op(code)) return false;
-        std::this_thread::sleep_for(std::chrono::milliseconds(5));
-        for (int i=0;i<128;i++) {
-            if (!reader.bus({0xc2,0x61,code},reply)) return false;
-            if ((reader.word(reply)&0x80808080u)!=0x80808080u) continue;
-            if (!op(0x70) || !reader.bus({0xd0},reply)) return false;
-            std::printf("NAND status %02X\n",reply[0]);
-            return (reply[0]&0xc1)==0xc0;
-        }
-        return false;
-    }
-    bool program(unsigned row,const Page& pattern) {
-        if (row<first || row>=end || row%block || !op(0x80) ||
-            !reader.bus({0xd1,0x55,0,0,uint8_t(row),uint8_t(row>>8)},reply,5)) return false;
-        for (unsigned i=0;i<2048;i+=512) {
-            uint8_t frame[527]={0xd3};
-            frame[7]=pattern[i];
-            reader.put(frame+8,512);
-            frame[12]=8;
-            frame[14]=4;
-            std::memcpy(frame+15,pattern.data()+i+1,511);
-            frame[526]=255;
-            if (!reader.request(0x15,frame,sizeof frame,reply,1) || reply[0]!=1) return false;
-        }
-        for (unsigned i=2048;i<2112;i+=4)
-            if (!reader.bus({0xd1,0x44,pattern[i],pattern[i+1],pattern[i+2],pattern[i+3]},reply)) return false;
-        return finish(0x10);
-    }
-    bool erase(unsigned row) {
-        return row>=first && row<end && !(row%block) && op(0x60) &&
-            reader.bus({0xd1,0x53,uint8_t(row),uint8_t(row>>8)},reply,3) && finish(0xd0);
     }
 public:
     static bool run(const char *port,const std::string& consent) {

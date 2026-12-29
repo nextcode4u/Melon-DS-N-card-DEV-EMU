@@ -9,6 +9,16 @@
 #include <cstring>
 #include <thread>
 #include <vector>
+#ifdef NCARD_EEVI_SERVICE
+#include <filesystem>
+#include <set>
+#include <memory>
+#include <algorithm>
+#include <string>
+#ifdef _WIN32
+#include <io.h>
+#endif
+#endif
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -37,6 +47,9 @@ class EeviReader {
     // bus replies, so validate those by opcode, length and CRC.
     static constexpr U8 seq=0;
     bool failed=false, attached=false;
+#ifdef NCARD_EEVI_SERVICE
+    bool serviceBoard=false;
+#endif
 #ifdef _WIN32
     HANDLE fd=INVALID_HANDLE_VALUE;
 #else
@@ -81,8 +94,14 @@ class EeviReader {
         return true;
     }
     bool request(U8 op,const U8 *src,unsigned n,U8 *out,unsigned want) {
-#ifdef NCARD_EEVI_SCRATCH
+#if defined(NCARD_EEVI_SCRATCH) || defined(NCARD_EEVI_SERVICE)
         constexpr unsigned maxPayload=527;
+#ifdef NCARD_EEVI_SERVICE
+        if (op==0x31 || op==0x41) {
+            if (failed || !src || (op==0x31 ? n!=10 || want!=word(src+4) || want>8192 :
+                !writable || n!=139 || word(src+4)!=128 || src[8]!=3 || src[9]!=128 || src[10]!=0)) return false;
+        } else
+#endif
         if (op==0x15) {
             if (failed || n!=maxPayload || !src || src[0]!=0xd3 || word(src+8)!=512) return false;
         } else
@@ -135,6 +154,11 @@ class EeviReader {
         b[12]=1;b[13]=4;b[14]=chunks;
         return request(0x10,b,sizeof b,out,count);
     }
+#if defined(NCARD_EEVI_SCRATCH) || defined(NCARD_EEVI_SERVICE)
+    using Page=std::array<U8,2112>;
+    U8 reply[5]{};
+#include "NCardProgram.inc"
+#endif
     bool readID(uint32_t &v) {
         U8 reply[4];
         if (!bus({0xd1,0x61,0x90},reply) || !bus({0xd1,0x51},reply) ||
@@ -217,6 +241,9 @@ public:
 #endif
         U8 info[77];
         if (!request(0,nullptr,0,info,77)) return false;
+#ifdef NCARD_EEVI_SERVICE
+        serviceBoard=!std::memcmp(info+61,"ECR01",5) && !info[52] && info[53]==7 && !info[54];
+#endif
         std::fprintf(stderr,"EeviCart: %.16s firmware %u.%u.%u, cart %s\n",info+61,
                      info[52],info[53],info[54],info[51]?"inserted":"absent");
         if (std::memcmp(info+61,"ECR",3) && std::memcmp(info+61,"EeviCart",8))
@@ -258,6 +285,9 @@ public:
         return attached && !failed && row<pages && select(row,false) && bus({0xd0},out,2112);
     }
 private:
+#ifdef NCARD_EEVI_SERVICE
+#include "NCardService.inc"
+#endif
     bool readSplit(unsigned row,U8 *out) {
         if (failed || row>=pages || !select(row,false)) return false;
         U8 scratch[4];

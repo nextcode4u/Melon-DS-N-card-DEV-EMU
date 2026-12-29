@@ -76,8 +76,8 @@ private:
     std::array<uint64_t,3> counts{};
     bool ConfigureTiming();
     Mode mode=Mode::Idle;
-    // A physical reader supplies base pages only. Never forward commands,
-    // guest writes or SPI operations to it.
+    // Base pages only in normal builds. The optional service build converts
+    // completed operations into bounded writes with readback.
     std::unique_ptr<EeviReader> reader;
     FILE *base=nullptr,*log=nullptr;
     std::unordered_map<uint32_t,Page> overlay;

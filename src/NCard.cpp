@@ -60,13 +60,21 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
 {
     auto dev = std::unique_ptr<NCard>(new NCard);
     if (!image) return {};
-    if (!std::strncmp(image,"eevicart:",9)) {
-        if (!image[9] || (journal && *journal)) {
-            std::fprintf(stderr,"EeviCart requires an explicit port and a volatile session.\n");
+#ifdef NCARD_EEVI_SERVICE
+    bool physical=!std::strncmp(image,"eeviwrite:",10);
+    bool service=physical || !std::strncmp(image,"eevisave:",9);
+    const unsigned prefix=physical?10:9;
+#else
+    constexpr bool service=false;
+    constexpr unsigned prefix=9;
+#endif
+    if (service || !std::strncmp(image,"eevicart:",9)) {
+        if (!image[prefix] || (journal && *journal)) {
+            std::fprintf(stderr,"EeviCart requires an explicit port without an overlay journal.\n");
             return {};
         }
         dev->reader=std::make_unique<EeviReader>();
-        if (!dev->reader->openPort(image+9) || !dev->reader->probe()) return {};
+        if (!dev->reader->openPort(image+prefix) || !dev->reader->probe()) return {};
         if (id && id!=dev->reader->id) return {};
         id=dev->reader->id;
         dev->pages=dev->reader->pages;
@@ -105,11 +113,19 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
     if (const char *n = std::getenv("MELONDS_NCARD_FAIL_ERASE"))
         dev->failErase = std::strtoul(n, nullptr, 0);
     dev->save.fill(0xff);
+#ifdef NCARD_EEVI_SERVICE
+    if (service && (dev->cutPercent || dev->wearLimit || dev->failProgram || dev->failErase ||
+        dev->weakPage!=~0u || dev->badBlock!=~0u || !dev->reader->beginService(dev->save,physical))) return {};
+#endif
     if (journal && *journal && !dev->MountLog(journal))
         return {};
     dev->Reset();
     std::fprintf(stderr, "NCard: attached ID %08x, %u pages, %u pages/block, %s\n", id, dev->pages,
-                 dev->block, dev->log ? "persistent overlay" : "RAM only");
+                 dev->block, dev->log ? "persistent overlay" :
+#ifdef NCARD_EEVI_SERVICE
+                 physical ? "PHYSICAL NAND + SRAM" :
+#endif
+                 "RAM only");
     return dev;
 }
 
@@ -304,6 +320,14 @@ bool NCard::RecordChange(uint32_t key, const Byte *p, unsigned n)
 
 bool NCard::Append(uint32_t key, const Byte *p, unsigned n)
 {
+#ifdef NCARD_EEVI_SERVICE
+    if (reader && reader->writable && (key&SaveKey)) {
+        if (ioError || !reader->writeSave(save,key^SaveKey,p,n)) {
+            ioError=true;
+            return false;
+        }
+    }
+#endif
     if (!RecordChange(key, p, n)) return false;
     Mutation(key, p, n);
     return true;
@@ -330,6 +354,13 @@ void NCard::Advance(uint64_t now)
     if (operation == Pending::None || now < readyAt) return;
     const bool program = operation == Pending::Program;
     operation = Pending::None;
+#ifdef NCARD_EEVI_SERVICE
+    if (reader && reader->writable) {
+        cached=~0u;
+        failed=ioError || !reader->commit(destination,program ? &queued : nullptr);
+        if (failed) ioError=true;
+    } else
+#endif
 #ifdef NCARD_EEVI_SCRATCH
     if (reader && scratchRow!=~0u) {
         // Never hide physical write failures behind a successful RAM overlay.

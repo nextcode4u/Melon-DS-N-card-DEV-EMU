@@ -20,4 +20,5 @@ python3 map-report-test.py
 bash map-check-test.sh
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/eevi-test" eevi-test.cpp ../../src/NCard.cpp
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -o "$tmp/eevi-scratch" -DNCARD_EEVI_SCRATCH eevi-scratch.cpp ../../src/NCard.cpp
-python3 eevi-test.py "$tmp/eevi-test" "$tmp/eevi-scratch"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror -DNCARD_EEVI_SERVICE eevi-service-test.cpp ../../src/NCard.cpp -o "$tmp/eevi-service"
+python3 eevi-test.py "$tmp/eevi-test" "$tmp/eevi-scratch" "$tmp/eevi-service"
