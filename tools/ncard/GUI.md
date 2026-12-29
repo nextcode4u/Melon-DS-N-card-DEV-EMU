@@ -24,6 +24,18 @@ Close the EeviCart desktop app. In **EeviCart**, enter the reader port, select *
 
 **Physical writes** is experimental and requires a service build and explicit confirmation. It can overwrite real NAND and SRAM. Back up the cart first and keep the reader connected until the session closes. Read the [service notes](SERVICE.md) before using it.
 
+## Mount a drive in Windows Explorer
+
+Use **N-Card → Mount drive** on Windows x64 with [WinFsp 2.1](https://github.com/winfsp/winfsp/releases/tag/v2.1) installed in its default location. Only the Explorer feature needs the system driver.
+
+1. Choose an unused drive letter. For EeviCart, close its desktop app and enter the COM port. For a virtual cart, first choose the workspace and journal under **Virtual cart**.
+2. Leave **Read and write** unchecked for browsing and backups. To change files, check it and select **Mount physical N-Card** or **Mount selected journal**. Physical writes require separate confirmation each time.
+3. Select **Open drive** to copy files in Explorer. Close files when done, select **Eject drive** in melonDS and wait for **Done** before unplugging the reader or swapping carts.
+
+The drive shows files from the mapped FAT volume. Formatting, Windows disk repair, raw NAND and SRAM access are outside this interface. Decline Windows format or repair offers. Use the nrioTool browser for old layouts without a compatible map.
+
+**Physical writing is experimental.** It requires the existing service profile for the 2 GiB DS-Linker on ECR01 firmware 0.7.0. Back up the cartridge first. Applications other than Explorer can also change the drive. The worker checks both FAT copies before enabling writes, saves the original SRAM and affected blocks in a new EeviBackup folder, and verifies physical changes. Allow space for backups on the PC. Writes can take considerably longer than reads. If a transfer fails, check the cart in nrioTool before retrying.
+
 ## Build and test
 
 The Qt frontend enables `NCARD_LAB` by default. For a bundled build, add these options to the normal CMake configuration.
@@ -39,3 +51,14 @@ tools/ncard/gui-test.sh build/melonDS /path/to/payload
 ```
 
 The test uses a disposable workspace and never connects to a physical reader. Batch compatibility and replay tests remain available in the [developer tools](README.md).
+
+
+### Explorer build
+
+For a MinGW-w64 x64 build, set `NRIO_SOURCE` to the nrioTool checkout and `WINFSP_FUSE_INCLUDE` to the absolute path of `inc/fuse` in the WinFsp v2.1 source tree. CMake uses the NRIO mapping, ECC and replacement block sources directly. Windows loads the installed WinFsp DLL only in the drive worker. The service build flag controls whether physical writing is available.
+
+Run the following from PowerShell with drive R free. It creates a temporary virtual cartridge, exercises Explorer filesystem operations, checks read-only reopening and simulates a failed NAND program. No physical reader is used.
+
+```powershell
+.\tools\ncard\drive\test.ps1 -Exe .\melonDS.exe -Payload C:\path\to\payload
+```

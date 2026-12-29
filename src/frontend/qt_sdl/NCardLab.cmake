@@ -55,3 +55,25 @@ if(NCARD_LAB)
         target_sources(melonDS PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/ncard.qrc")
     endif()
 endif()
+
+# Optional Explorer backend. WinFsp is resolved at mount time only. Keep the
+# ordinary emulator and all other lab tools usable without a driver install.
+if(NCARD_LAB AND WIN32 AND MINGW AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND NRIO_SOURCE)
+    find_path(WINFSP_FUSE_INCLUDE winfsp_fuse.h PATH_SUFFIXES fuse)
+    if(WINFSP_FUSE_INCLUDE)
+        set(drive "${lab}/drive")
+        set(nrio "${NRIO_SOURCE}/arm9/nrio-driver")
+        add_library(ncard_drive STATIC
+            "${drive}/transport.c" "${drive}/bridge.cpp" "${drive}/windows.cpp"
+            "${nrio}/ftl/block_tables.c" "${nrio}/ftl/flush.c" "${nrio}/ftl/init.c"
+            "${nrio}/ftl/mapping.c" "${nrio}/ftl/page_metadata.c"
+            "${nrio}/ftl/sector_read.c" "${nrio}/ftl/state.c" "${nrio}/ftl/write.c"
+            "${nrio}/nand/ecc.c" "${nrio}/nand/page.c" "${nrio}/nand/page_ops.c"
+            "${nrio}/nand/util.c")
+        target_include_directories(ncard_drive PRIVATE "${drive}" "${nrio}"
+            "${WINFSP_FUSE_INCLUDE}" "${CMAKE_SOURCE_DIR}/src")
+        target_link_libraries(ncard_drive PRIVATE core shell32)
+        target_link_libraries(melonDS PRIVATE ncard_drive)
+        target_compile_definitions(melonDS PRIVATE NCARD_EXPLORER)
+    endif()
+endif()

@@ -86,10 +86,16 @@ static int importNand(int argc,char **argv)
     return 0;
 }
 
+#ifdef NCARD_EXPLORER
+int runDrive(int,char**);
+#endif
 int NCardLab::worker(int argc,char **argv) try
 {
     if (argc<1) return 2;
     const auto op=argv[0];
+#ifdef NCARD_EXPLORER
+    if (!strcmp(op,"drive")) return runDrive(argc,argv);
+#endif
     if (!strcmp(op,"import")) return importNand(argc,argv);
     if (!strcmp(op,"image")) return ncImage(argc,argv);
     if (!strcmp(op,"install")) return ncFirmware(argc,argv);

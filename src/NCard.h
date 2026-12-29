@@ -46,6 +46,7 @@ public:
     bool Read(uint32_t addr,Byte* out,unsigned n);
     uint64_t Commands=0, Programs=0, Erases=0, Mapped=0, SaveWrites=0, Unknown=0;
 private:
+    friend struct NCardDrive;
 #ifdef NCARD_EEVI_SCRATCH
     friend class EeviScratch;
     bool CommitScratch(uint32_t page,const Page* data);

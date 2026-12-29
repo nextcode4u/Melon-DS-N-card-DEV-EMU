@@ -25,6 +25,14 @@ class Workbench final : public QDialog {
     QWidget *settings=new QWidget;
     QSettings prefs{"NCardLab","melonDS"};
     bool working=false;
+#ifdef NCARD_EXPLORER
+    QPushButton *eject=new QPushButton("Eject drive");
+    QPushButton *explore=new QPushButton("Open drive");
+    QComboBox *letters=new QComboBox;
+    QCheckBox *allowWrite=new QCheckBox("Read and write");
+    QString mounted;
+    QProcess *driveProcess=nullptr;
+#endif
     QStringList games;
     QString stock,cheats;
     QString root() const { return QDir(folder->text().trimmed()).absolutePath(); }
@@ -112,10 +120,38 @@ class Workbench final : public QDialog {
             if (!data.isEmpty()) message(QString::fromLocal8Bit(data).trimmed());
         };
         connect(&process,&QProcess::readyReadStandardOutput,&wait,drain);
+#ifdef NCARD_EXPLORER
+        QTimer watch;
+        if (!game && args.value(0)=="drive") {
+            driveProcess=&process;
+            mounted=args.at(1)+":/";
+            explore->setEnabled(false);
+            explore->show();
+            eject->show();
+            eject->setEnabled(true);
+            connect(&watch,&QTimer::timeout,&wait,[&] {
+                if (!explore->isEnabled() && QDir(mounted).exists()) {
+                    watch.stop();
+                    explore->setEnabled(true);
+                    message("Mounted "+mounted+"  •  Close files and select Eject drive before disconnecting.");
+                }
+            });
+            watch.start(400);
+        }
+#endif
         if (!game) args.prepend("--ncard-tool");
         process.start(QCoreApplication::applicationFilePath(),args);
         if (process.state()!=QProcess::NotRunning) wait.exec();
         drain();
+#ifdef NCARD_EXPLORER
+        if (driveProcess==&process) {
+            watch.stop();
+            driveProcess=nullptr;
+            explore->hide();
+            eject->hide();
+            mounted.clear();
+        }
+#endif
         if (process.error()==QProcess::FailedToStart || process.exitStatus()!=QProcess::NormalExit) {
             message(process.errorString());return false;
         }
@@ -286,6 +322,63 @@ class Workbench final : public QDialog {
         f->addRow("",button("Create cart and install XuluDisk",[this]{job([this]{return create();});}));
         f->addRow(note("Controls    Arrow keys · A B X Y · L R · T Start · S Select"));
     }
+#ifdef NCARD_EXPLORER
+    void mountDrive(bool physical) {
+        if (physical ? !connectPort() : !cart()) return;
+        QString letter=letters->currentText();
+        if (letter.isEmpty() || QDir(letter+":/").exists()) {
+            message("Choose an unused drive letter.");
+            return;
+        }
+        bool write=allowWrite->isChecked();
+        QProcessEnvironment env;
+        QStringList args={"drive",letter,write?"rw":"ro"};
+        if (physical) {
+            if (!QRegularExpression("^COM[1-9][0-9]{0,2}$",QRegularExpression::CaseInsensitiveOption)
+                    .match(port->text()).hasMatch()) {
+                message("Enter the COM port of your EeviCart reader.");return;
+            }
+            if (write) {
+#ifdef NCARD_EEVI_SERVICE
+                if (QMessageBox::warning(this,"Allow physical N-Card writes?",
+                    "Windows and other apps can change or delete files on the cartridge in "+
+                    port->text()+". Back up first. Never accept a Windows format or repair prompt. "
+                    "Close files and eject here before unplugging. Continue?",
+                    QMessageBox::Yes|QMessageBox::Cancel,QMessageBox::Cancel)!=QMessageBox::Yes) return;
+                env.insert("MELONDS_LAB_DRIVE_WRITE",port->text());
+#else
+                message("Physical writes require a service build.");return;
+#endif
+            }
+            args<<"reader"<<port->text();
+        } else args<<"virtual"<<chip()<<journal();
+        allowWrite->setChecked(false);
+        message("Mounting drive "+letter+". Keep the reader connected until ejection finishes.");
+        job([&]{return run(args,env);});
+    }
+    void drivePage() {
+        auto f=tab("Mount drive","Open an EeviCart or the selected virtual cart in Windows Explorer. "
+            "Close the EeviCart app first. Requires WinFsp 2.1 for Windows x64.");
+        auto row=new QHBoxLayout;
+        for (QChar letter:QString("NOPQRSTUVWXYZDEFGHIJKLM"))
+            letters->addItem(QString(letter));
+        for (int i=0;i<letters->count();++i)
+            if (!QDir(letters->itemText(i)+":/").exists()) {letters->setCurrentIndex(i);break;}
+        row->addWidget(letters); row->addWidget(allowWrite);
+        f->addRow("Drive letter",row);
+        auto drivePort=new QLineEdit(port->text());
+        drivePort->setPlaceholderText("COM5");
+        connect(drivePort,&QLineEdit::textChanged,port,&QLineEdit::setText);
+        connect(port,&QLineEdit::textChanged,drivePort,&QLineEdit::setText);
+        f->addRow("Serial port",drivePort);
+        f->addRow("EeviCart",button("Mount physical N-Card…",[this]{mountDrive(true);}));
+        f->addRow("",note("Physical writes are experimental and limited to the tested DS-Linker service profile. "
+            "Keep enough space in the workspace for block backups."));
+        f->addRow("Virtual cart",button("Mount selected journal",[this]{mountDrive(false);}));
+        f->addRow("",note("Choose the cart folder and journal under Virtual cart. Changes go to that journal. "
+            "Never format the drive. Wait for Done before removing a reader."));
+    }
+#endif
     void readerPage() {
         auto f=tab("EeviCart","Insert the cartridge and close the reader’s desktop app. The standard session reads physical NAND and uses empty simulated SRAM. Changes disappear on exit.");
         auto bar=new QHBoxLayout;
@@ -480,6 +573,9 @@ public:
         connect(folder,&QLineEdit::editingFinished,this,[this]{refresh();});
         main->addWidget(settings);main->addWidget(state);
         virtualPage();readerPage();filesPage();diagnosticsPage();
+#ifdef NCARD_EXPLORER
+        drivePage();
+#endif
         tabs->setCurrentIndex(page);main->addWidget(tabs,1);
         busy->setRange(0,0);busy->hide();main->addWidget(busy);
         log->setReadOnly(true);log->setMaximumBlockCount(300);
@@ -487,6 +583,19 @@ public:
         log->setPlaceholderText("Job progress and results appear here.");
         main->addWidget(log);
         auto bottom=new QDialogButtonBox(QDialogButtonBox::Close);
+#ifdef NCARD_EXPLORER
+        bottom->addButton(explore,QDialogButtonBox::ActionRole);
+        bottom->addButton(eject,QDialogButtonBox::ActionRole);
+        explore->hide();eject->hide();
+        connect(explore,&QPushButton::clicked,this,[this]{
+            if (driveProcess) QDesktopServices::openUrl(QUrl::fromLocalFile(mounted));
+        });
+        connect(eject,&QPushButton::clicked,this,[this]{
+            if (!driveProcess) return;
+            message("Eject requested. Keep the reader connected.");
+            driveProcess->write("E",1);
+        });
+#endif
         connect(bottom,&QDialogButtonBox::rejected,this,&Workbench::reject);
         bottom->button(QDialogButtonBox::Close)->setAutoDefault(false);
         main->addWidget(bottom);
@@ -497,7 +606,11 @@ public:
 void addMenu(QMenuBar* bar,QWidget* parent) {
     auto menu=bar->addMenu("&N-Card");
     int i=0;
-    for (QString label:{"Virtual cart…","EeviCart…","Files and saves…","Diagnostics…"}) {
+    QStringList pages={"Virtual cart…","EeviCart…","Files and saves…","Diagnostics…"};
+#ifdef NCARD_EXPLORER
+    pages<<"Mount drive…";
+#endif
+    for (QString label:pages) {
         auto action=menu->addAction(label,parent,[parent,i]{Workbench(parent,i).exec();});
         if (!i) action->setShortcut(QKeySequence("Ctrl+Shift+N"));
         ++i;
