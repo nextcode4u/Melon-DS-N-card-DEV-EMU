@@ -17,6 +17,8 @@ def run(config, output, groups):
         groups = ['release', 'software', 'action-replay', 'writeback', 'integration']
         if 'library_dir' in settings:
             groups.append('library')
+        if settings.get('region_saves') and 'library_dir' not in settings:
+            raise ValueError("region_saves needs library_dir")
         if 'safe' in settings:
             groups.append('recovery')
     def path(name):
@@ -59,6 +61,9 @@ def run(config, output, groups):
         add('build-checker', menu, 'cc','-std=c11','-O2','tools/sdk5-audit.c','-o',checker)
         add('library-matrix', menu, sys.executable, 'tools/library_matrix.py',
             path('library_dir'),output/'library.csv','--audit',checker,'--linked',*options)
+        if settings.get('region_saves'):
+            add('region-saves', menu, sys.executable, 'tests/region-saves.py',
+                stock, path('library_dir'), output/'library.csv')
     if 'software' in groups:
         py = sys.executable
         nrio = path('nrio')
@@ -79,6 +84,9 @@ def run(config, output, groups):
             add(script, nrio, sys.executable, 'tests/'+script+'.py')
         for script in ('file-menu', 'journal-status', 'disk-save-view', 'report-view'):
             add(script, nrio, 'sh', 'tests/'+script+'.sh')
+        add('fat-rebuild', nrio, sys.executable, 'tests/fat-rebuild.py')
+        captures = [path('legacy_dump')] if 'legacy_dump' in settings else []
+        add('cart-replay', nrio, 'sh', 'tests/cart-replay.sh', *captures)
         prior = [path('previous_disk')] if 'previous_disk' in settings else []
         for mode, label in enumerate(('ds', 'dsi')):
             add('restore-'+label, nrio, 'env', 'NRIO_TEST_DSI='+str(mode), 'sh',

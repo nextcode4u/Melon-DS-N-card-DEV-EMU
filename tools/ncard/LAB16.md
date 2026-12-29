@@ -14,11 +14,17 @@ Follow the [lab setup](README.md) and [DSi notes](DSI.md). Build XuluMenu with i
 
 To run only a subset append one or more of the following switches
 
+    --group integration
+    --group library
     --group software
     --group release
     --group recovery
     --group action-replay
     --group writeback
+
+Use matching XuluMenu and nrioTool trees. The recovery group includes FAT16 reconstruction, probe policy, USB handoff and simulated legacy format tests. Set `legacy_dump` in the local JSON to a private DS-Linker main-data capture for the additional read-only browser replay.
+
+With `library_dir` configured, set `region_saves` to true to replay SDK5 storage and both 4 Mbit bank geometries for the supported Black 2 and White 2 images. This needs the stock menu, built launcher and ELF files and at least one supported complete image. Check the log for absent regions and rejected records. This exercises the save routines without running a playthrough.
 
 Each group requires xulu, disk and stock. Other inputs depend on the group. The runner keeps per-test logs and results.json. Failures return a nonzero status after the remaining groups run. The existing release tests keep checks.txt and a paired profile table in lab/. A failed setup or missing dependency must be investigated before using results.
 
