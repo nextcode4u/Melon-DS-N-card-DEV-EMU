@@ -95,3 +95,55 @@ The tolerance allows clock text and small UI differences. Add --strict
 to disable the two legacy handoff adjustments. An error or incomplete
 case yields a nonzero result. The temporary image is discarded. Logs,
 filenames and screenshots may identify personal files.
+
+## One safe-mode image for both ARM7 handoff words
+
+This emulator-only experiment holds the safe-mode ARM9, stock uDisk 1.45
+and XuluMenu constant. The 56-byte body in `dual-wait.s` ignores bit 27
+of the word at `0x027ffe60` and requires all other bits to match
+`0x1118027E`. Thus only `0x1118027E` and `0x1918027E` release the wait.
+It loads the entry point at `0x027ffe34`. The surrounding ARM7 relocation
+code stays unchanged. The image is constructed inside a temporary test
+cart and never exported as installable firmware.
+
+The default lab ARM7 already accepts both words. To avoid using that as
+evidence, the runner puts each capture's original single-word wait loop
+in a temporary copy of BootLab. It runs the matching and wrong stock
+images as controls for each word, then tries the same dual image on all
+eligible primary maps. The guest still models the original ARM9 first
+stage, deriving its signal from the boot records. The tests assume those
+records agree with the hardware's actual signal.
+
+From this directory, use a local block-0 archive, the XuluMenu 1.6
+`xmenu.dat`, nrioTool 2.3's source-tree `assets/starter.zip` and the
+[1918027E conversion image](https://raw.githubusercontent.com/nextcode4u/flashcart-guides/bf1525c83436bc1555350d769b1af4d9915742ed/docs/assets/ncard/1918027E/safe-replacement.nds).
+Build the emulator first. Use devkitARM, ndstool, Unicorn for Python,
+mtools, a C compiler, Xvfb and ImageMagick.
+
+```sh
+./build.sh
+python3 wait-test.py /path/to/1918027E/safe-replacement.nds
+xvfb-run -a -s '-screen 0 256x403x24' python3 universal.py \
+    /path/to/block0-archive /path/to/xmenu.dat /path/to/starter.zip \
+    /path/to/1918027E/safe-replacement.nds results
+```
+
+Check the screenshots alongside `results.csv`. The trace looks for the
+secondary map, the uDisk reset vector and repeated cart initialization.
+A wrong image must remain in the ARM7 wait loop. Only 128-page captures
+with eight consecutive primary entries starting at `0x20000` participate.
+The runner substitutes the safe-mode region and uses a synthetic 128 MiB
+filesystem with 64 KiB clusters. It tests normal boot only. It does not
+validate a real cartridge's capacity, USB recovery, a physical update,
+or a cart with different firmware requirements.
+
+nrioTool 2.3 checks the original ARM7 signature and rejects this prototype.
+Keep using the matching stock handoff for physical conversions.
+
+In the December 30, 2026 run, the same candidate (SHA-256
+`fa0034797cab3da4100528b91f1923c3ec5883f0164e9e7bde26a3de8fdbcb58`)
+reached the menu on 18 eligible block-0 captures from DLDI-REA-Decomp
+commit `95328c6`. Seventeen used the 19 handoff and one used 11. Both
+matched controls booted and both deliberately mismatched controls stalled.
+The captures include duplicate boot code. They do not represent 18
+independently verified hardware revisions.
