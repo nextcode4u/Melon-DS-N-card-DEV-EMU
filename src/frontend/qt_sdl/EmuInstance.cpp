@@ -1338,6 +1338,16 @@ bool EmuInstance::updateConsole() noexcept
             };
             if (!matches() && (!sdcard->InjectFile("nrioTool.nds",reinterpret_cast<u8*>(bytes.data()),bytes.size()) || !matches()))
                 return false;
+
+            // The release kit ships firmware next to nrioTool. Preserve any
+            // build already on the virtual SD, including local test builds.
+            QFile disk(":/ncard/XuluDisk.nds");
+            if (disk.open(QFile::ReadOnly)) {
+                auto payload=disk.readAll();
+                if (payload.isEmpty() || payload.size()!=disk.size() ||
+                    !sdcard->InjectFile("nrioFiles/XuluDisk.nds",reinterpret_cast<u8*>(payload.data()),payload.size(),true))
+                    std::fprintf(stderr,"N-Card: could not stage XuluDisk on the virtual SD.\n");
+            }
         }
 #endif
         DSiArgs _dsiargs {

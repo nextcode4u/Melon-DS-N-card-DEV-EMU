@@ -99,7 +99,7 @@ FATStorage::~FATStorage()
     File = nullptr;
 }
 
-bool FATStorage::InjectFile(const std::string& path, u8* data, u32 len)
+bool FATStorage::InjectFile(const std::string& path, u8* data, u32 len, bool createOnly)
 {
     if (!File) return false;
 
@@ -119,21 +119,26 @@ bool FATStorage::InjectFile(const std::string& path, u8* data, u32 len)
     std::string prefixedPath("0:/");
     prefixedPath += path;
     FF_FIL file;
-    res = f_open(&file, prefixedPath.c_str(), FA_CREATE_ALWAYS | FA_WRITE);
-    if (res != FR_OK)
+    if (createOnly && path.find('/') != std::string::npos)
     {
-        f_unmount("0:");
-        ff_disk_close();
-        return false;
+        auto directory = prefixedPath.substr(0, prefixedPath.rfind('/'));
+        res = f_mkdir(directory.c_str());
+        if (res == FR_EXIST) res = FR_OK;
     }
+    if (res == FR_OK)
+        res = f_open(&file, prefixedPath.c_str(), (createOnly ? FA_CREATE_NEW : FA_CREATE_ALWAYS) | FA_WRITE);
 
-    u32 nwrite;
-    f_write(&file, data, len, &nwrite);
-    f_close(&file);
-
+    bool ok = createOnly && res == FR_EXIST;
+    if (res == FR_OK)
+    {
+        u32 nwrite = 0;
+        res = f_write(&file, data, len, &nwrite);
+        ok = f_close(&file) == FR_OK && res == FR_OK && nwrite == len;
+        if (!ok && createOnly) f_unlink(prefixedPath.c_str());
+    }
     f_unmount("0:");
     ff_disk_close();
-    return nwrite==len;
+    return ok;
 }
 
 u32 FATStorage::ReadFile(const std::string& path, u32 start, u32 len, u8* data)

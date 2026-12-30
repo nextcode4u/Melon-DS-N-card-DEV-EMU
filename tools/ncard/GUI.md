@@ -14,7 +14,7 @@ To reopen a cart, browse to its folder. Keep `nand.bin`, `id.txt`, `changes.ncs`
 
 **Files and saves** can import a raw capture into a new subfolder. Enter the eight-digit ID shown by Check Cart. Each page needs 2,048 data bytes and 64 spare bytes, interleaved or in two matching files. Keep the original dump. Import verifies the copy but cannot prove the original filesystem is healthy.
 
-DSi sessions use a 3 GiB virtual SD. Keep its image and companion `.idx` together. Close the guest and use **Export virtual SD dumps** or **Export EeviCart dumps** on Windows to extract completed dumps. Use **Open folder** to see the workspace.
+DSi sessions use a 3 GiB virtual SD. Launching the bundled nrioTool refreshes its copy on that virtual SD. The lab adds `nrioFiles/XuluDisk.nds` only if absent, so an existing firmware file takes precedence. Keep its image and companion `.idx` together. Close the guest and use **Export virtual SD dumps** or **Export EeviCart dumps** on Windows to extract completed dumps. Use **Open folder** to see the workspace.
 
 **Diagnostics** runs USB simulations, checks overlays and creates disposable test branches. Select the intended journal before starting a session.
 
@@ -41,6 +41,15 @@ The drive shows files from the mapped FAT volume. Formatting, Windows disk repai
 Before enabling writes, the drive compares live FAT entries. Unused table padding is ignored. If copies conflict, the log shows the first affected entry and sectors and the drive opens read-only for backup. A failed FAT read triggers a fresh read-only mount attempt. Run Check Cart in nrioTool before making further changes. No repair is performed on mount.
 
 Back up first. Applications other than Explorer can also change the drive. Allow space for backups on the PC. Writes can take considerably longer than reads.
+
+## Release inputs
+
+N-Card Lab 1.0.0 uses these upstream releases and their corresponding sources.
+
+* [XuluMenu 1.6](https://github.com/ApacheThunder/XuluMenu/releases/tag/1.6) — use `xmenu.dat` and `xulumenu.dsi` from `xulumenu.zip`.
+* [nrioTool 2.3](https://github.com/ApacheThunder/nrioTool/releases/tag/2.3) — use `nrioTool.nds` and `nrioFiles/XuluDisk.nds` from `nrioTool.zip`. Put the four binaries together in the payload directory.
+* Run `tools/ncard/boot/build.sh` with devkitARM and ndstool to build `BootLab.nds`. Copy it from `tools/ncard/boot` to the same directory. This guest is only for virtual carts.
+* Use the [nrioTool source tree](https://github.com/ApacheThunder/nrioTool/tree/037d48e47180b343fbab6c6ecc50c400bdc8bdb9) for the FAT scanner and NRIO driver. See the [XuluMenu source tree](https://github.com/ApacheThunder/XuluMenu/tree/a7235f070cb39839a9c5479c441695b770c50540) for launcher and firmware sources.
 
 ## Build and test
 
