@@ -46,6 +46,20 @@ static void bootChecks(const char *base, unsigned id)
     setup();
     selectSecondary();
     assert(b.dev->InHandoff());
+    auto selectMenu = [&]() {
+        b.control(0x07000000);
+        b.control(0x08200000);
+        b.control(0x09000000);
+    };
+    selectMenu(); // Stock uDisk hands off to the menu at 0x200000.
+    assert(b.dev->InHandoff());
+    b.cmd(0x86);
+    assert(!b.dev->InHandoff());
+    selectMenu(); // Reselecting the same map is not a firmware transition.
+    assert(!b.dev->InHandoff());
+    b.dev->Reset();
+    setup();
+    selectSecondary();
     b.dev->Reset();
     assert(!b.dev->InHandoff());
     assert(b.dev->Start(read, b.buf, 512) == -1);

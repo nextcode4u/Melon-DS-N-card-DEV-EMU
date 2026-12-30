@@ -23,8 +23,9 @@ The initial retail console boot, original first-stage code, ASIC logic and
 cycle timings are outside this model. The loader uses its own stacks and
 bounded section copies. It models small private ARM7 wait stubs with its
 resident loop. The interpreter models the FreeBIOS ARM9 SWI 0 return
-to 0x02320020. During the primary-to-secondary map transition, legacy
-safe mode can instead wait on SWI 0 at 0x027ffe04 until ARM7 replaces
+to 0x02320020. During the primary-to-secondary map transition and the stock uDisk
+1.45 transition from the secondary map to the menu map at `0x200000`,
+the guest can instead wait on SWI 0 at 0x027ffe04 until ARM7 replaces
 the vector with 0x023fee00. Lab 4 models this reset using the observed
 vector and a reset control-register value, and moves the old 16 KiB
 DTCM region descriptor with the TCM when it moves from 0x0b000000 to

@@ -825,7 +825,9 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
         case 9:
             if (pending && !(pending % 0x4000))
             {
-                handoff = map == 0x8000 && pending == 0x40000;
+                // Stock uDisk moves DTCM again when handing off to xmenu.dat.
+                handoff = (map == 0x8000 && pending == 0x40000) ||
+                          (map == 0x40000 && pending == 0x200000);
                 map = pending;
                 SelectRetail();
             }
