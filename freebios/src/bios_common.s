@@ -168,6 +168,7 @@ swi_handler:
   swi_label_arm7_only(swi_get_pitch_table)                   // 1B
   swi_label_arm7_only(swi_get_volume_table)                  // 1C
   swi_label_arm7_only(swi_get_boot_procs)                    // 1D
+  swi_label(swi_invalid)                                     // 1E
   swi_label(swi_custom_halt_post)                            // 1F
 #ifdef PLATFORM_TWL
   swi_label(swi_invalid)                                     // 20
