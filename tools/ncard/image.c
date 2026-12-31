@@ -18,10 +18,6 @@ int main(int argc, char **argv)
     if(argc==5 && !strcmp(argv[1],"geometry")) return geometry(argv[2],argv[3],argv[4]);
     if(argc<6) {fputs("Missing virtual cart arguments. See WINDOWS.md.\n",stderr);return 2;}
     unsigned mib = atoi(argv[1]), pages = atoi(argv[2]), cluster = atoi(argv[3]);
-    if (cluster==16 && mib>1024) {
-        fputs("16 KiB clusters exceed FAT16 capacity. Choose 32 or 64 KiB.\n",stderr);
-        return 2;
-    }
     assert((mib == 128 || mib == 256 || mib == 512 || mib == 1024 || mib == 2048) &&
            (pages == 64 || pages == 128) && (cluster == 16 || cluster == 32 || cluster == 64));
     unsigned erase = pages * PAGE, base = erase * 64, blocks = mib * 1024u * 1024u / erase - 64;
@@ -66,15 +62,23 @@ int main(int argc, char **argv)
     uint8_t b[512];
     assert(fread(b, 1, sizeof b, fat) == 512 && b[13] * 512 == cluster * 1024);
     unsigned reserved = b[14] + 256 * b[15], fatlen = b[22] + 256 * b[23];
+    const bool wide = !fatlen && !word16(b+17);
+    if (wide) {
+        fatlen = word16(b+36) + 65536u * word16(b+38);
+        if (cluster!=16 || !fatlen || fatlen>1024 || b[16]!=2 || word16(b+44)!=2 ||
+            word16(b+46) || word16(b+40)) return 2;
+    }
     unsigned first = reserved + fatlen * b[16] + (b[17] + 256 * b[18] + 15) / 16;
     unsigned clusters = (ncard_volume_limit(b,count) - first) / b[13], end = first;
+    if ((clusters>=65525)!=wide || (wide && (clusters+2)>fatlen*128)) return 2;
     unsigned char *links = malloc(fatlen * 512);
     assert(links && !fseek(fat, reserved * 512, SEEK_SET) && fread(links, 512, fatlen, fat) == fatlen);
     for (unsigned i = 2; i < clusters + 2; i++)
     {
-        unsigned pos = clusters < 4085 ? i * 3 / 2 : i * 2;
+        unsigned pos = clusters < 4085 ? i * 3 / 2 : i * (wide ? 4 : 2);
         assert(pos + 1 < fatlen * 512);
         unsigned v = links[pos] + 256 * links[pos + 1];
+        if (wide) v |= ((unsigned)word16(links+pos+2)&0xfff)<<16;
         if (clusters < 4085)
             v = (i & 1) ? v >> 4 : v & 4095;
         if (v)

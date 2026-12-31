@@ -4,7 +4,7 @@ Open **N-Card** on the menu bar or press **Ctrl+Shift+N**. The bundled Windows b
 
 ## Start with a virtual cart
 
-1. Choose an empty workspace in **Virtual cart**. Pick a capacity and cluster size. The 16 KiB option requires a cart of 1 GiB or smaller. Optionally add your own games, stock backup or cheats.
+1. Choose an empty workspace in **Virtual cart**. Pick a capacity and a filesystem/cluster size. The recommended 64 KiB default uses FAT12 up to 256 MiB and FAT16 above. On 2 GiB, select FAT32 16 KiB to test the smaller cluster size. Optionally add your own games, stock backup or cheats.
 2. Select **Create cart and install XuluDisk**. Allow room for both the temporary filesystem and the NAND image.
 3. Pick a launcher and select **Start emulation**. Close the emulation window to return to the tools. Lab sessions inherit the active melonDS keyboard, hotkeys and controller mappings. With no controls configured, use the arrow keys, A/B/X/Y, L/R, T for Start and S for Select.
 

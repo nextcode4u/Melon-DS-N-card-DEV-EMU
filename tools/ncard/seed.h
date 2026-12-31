@@ -1,4 +1,4 @@
-// Seed a fresh synthetic FAT12 or FAT16 volume without external filesystem tools.
+// Seed a fresh synthetic FAT12, FAT16 or FAT32 volume without external filesystem tools.
 #include <ctype.h>
 #include "volume-limit.h"
 static unsigned word16(const unsigned char *p) { return p[0] + 256 * p[1]; }
@@ -6,6 +6,8 @@ static void entry(unsigned char *e, const char *name, unsigned attributes, unsig
 {
     memcpy(e, name, 11);
     e[11] = attributes;
+    e[20] = start >> 16;
+    e[21] = start >> 24;
     e[26] = start;
     e[27] = start >> 8;
     for (unsigned i = 0; i < 4; i++)
@@ -18,41 +20,44 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
     const char *cheats = getenv("NC_CHEATS");
     rewind(out);
     if (fread(boot, 1, 512, out) != 512 || (boot[13] != 32 && boot[13] != 64 && boot[13] != 128) ||
-        boot[16] != 2 || word16(boot + 17) < 512)
+        boot[16] != 2)
         return false;
     const unsigned sectors = boot[13], clusterBytes = sectors * 512;
-    unsigned reserved = word16(boot + 14), len = word16(boot + 22), root = reserved + len * 2,
+    bool wide = word16(boot + 17) == 0 && word16(boot + 22) == 0;
+    if (wide ? (sectors!=32 || word16(boot+44)!=2) : word16(boot+17)<512) return false;
+    unsigned reserved = word16(boot + 14), len = word16(boot + (wide?36:22)), root = reserved + len * 2,
              first = root + (word16(boot + 17) + 15) / 16;
     if (first>=count) return false;
     unsigned max = (ncard_volume_limit(boot,count) - first) / sectors + 2, next = 2;
     bool fat12=max<4087;
-    unsigned bytes=fat12 ? (3*max+1)/2 : max*2;
-    if (files<=0 || files>=511 || max<5 || max>=65527 || bytes>len*512)
+    unsigned bytes=fat12 ? (3*max+1)/2 : max*(wide?4:2);
+    if (files<=0 || files>=511 || max<5 || (max>=65527)!=wide || bytes>len*512)
         return false;
     // Do not allocate reserved cluster numbers near the FAT12 boundary.
     if (fat12 && max>0xff0) max=0xff0;
-    uint16_t *links = calloc(max, sizeof *links);
+    uint32_t *links = calloc(max, sizeof *links);
     if (!links)
         return false;
-    links[0] = 0xfff8;
-    links[1] = 0xffff;
-    entry(dir, (const char *)boot + 43, 8, 0, 0);
+    const unsigned eof=wide?0x0fffffff:0xffff;
+    links[0] = eof-7;
+    links[1] = eof;
+    if (wide) links[next++] = eof; // Root directory occupies cluster 2.
+    entry(dir, (const char *)boot + (wide?71:43), 8, 0, 0);
     unsigned char sys[512] = {0};
+    const unsigned sysLba=first+(next-2)*sectors;
     if (stock || cheats)
     {
-        entry(dir + 32 * (files + 1), "DSYSTEM    ", 16, 2, 0);
-        entry(sys, ".          ", 16, 2, 0);
+        entry(dir + 32 * (files + 1), "DSYSTEM    ", 16, next, 0);
+        entry(sys, ".          ", 16, next, 0);
         entry(sys + 32, "..         ", 16, 0, 0);
-        links[2] = 0xffff;
-        next = 3;
+        links[next++] = eof;
     }
     if (stock)
     {
-        entry(sys + 96, "SAVETYPESDB", 32, 3, 16);
+        entry(sys + 96, "SAVETYPESDB", 32, next, 16);
         unsigned char db[512] = {1, 0xab, 0xef, 0xfe, 0, 0, 0x40, 0, 2, 0xab, 0xef, 0xfe, 0, 0, 0x44, 0};
-        links[2] = links[3] = 0xffff;
-        next = 4;
-        if (!write_sectors(out, first + sectors, 1, db))
+        links[next++] = eof;
+        if (!write_sectors(out, sysLba + sectors, 1, db))
             goto fail;
     }
     for (int n = cheats ? -2 : (stock ? -1 : 0); n < files; n++)
@@ -118,7 +123,7 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
                 goto fail;
             }
             length -= take;
-            links[next] = length ? next + 1 : 0xffff;
+            links[next] = length ? next + 1 : eof;
             ++next;
         }
         fclose(in);
@@ -131,9 +136,11 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
     if (!packed) goto fail;
     for (unsigned i=0; i<next; ++i)
     {
-        unsigned offset=fat12 ? i+i/2 : 2*i;
+        unsigned offset=fat12 ? i+i/2 : (wide?4:2)*i;
         unsigned value=links[i];
-        if (fat12 && (i&1)) {
+        if (wide) {
+            for (unsigned k=0;k<4;k++) packed[offset+k]=value>>(8*k);
+        } else if (fat12 && (i&1)) {
             packed[offset]|=(value&15)<<4;
             packed[offset+1]=value>>4;
         } else {
@@ -141,7 +148,19 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
             packed[offset+1]=fat12 ? (value>>8)&15 : value>>8;
         }
     }
-    bool ok = (!(stock || cheats) || write_sectors(out, first, 1, sys)) &&
+    if (wide) {
+        unsigned char info[512];
+        udisk_fat32_sector(boot,first,1,info);
+        for (unsigned j=0;j<4;j++) {
+            info[488+j]=(max-next)>>(8*j);
+            info[492+j]=(next<max ? next : UINT32_MAX)>>(8*j);
+        }
+        if (!write_sectors(out,1,1,info) || !write_sectors(out,7,1,info)) {
+            free(packed);
+            goto fail;
+        }
+    }
+    bool ok = (!(stock || cheats) || write_sectors(out, sysLba, 1, sys)) &&
               write_sectors(out, reserved, len, packed) &&
               write_sectors(out, reserved + len, len, packed) &&
               write_sectors(out, root, 32, dir);

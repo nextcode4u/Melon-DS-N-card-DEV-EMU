@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "NCardLab.h"
+#include "format/runtime.h"
 #include "EmuInstance.h"
 #include "NCardPorts.h"
 #include <QtWidgets>
@@ -221,7 +222,7 @@ class Workbench final : public QDialog {
         QString prefix=QFileInfo(menu).path()+"/";
         int index=size->currentIndex();
         QString mb=QString::number(size->currentData().toInt());
-        QString id=QStringList{"0x2514daec","0x2514d3ec","0x2555d5ec"}[index];
+        QString id=QStringList{"0x2514f1ec","0x2514daec","0x2514dcec","0x2514d3ec","0x2555d5ec"}[index];
         QStorageInfo storage(root());
         if (storage.isValid() && storage.bytesAvailable()<(qint64(mb.toInt())*2200+32768)*1024) {
             message("Insufficient space to build this image.");return false;
@@ -383,9 +384,10 @@ class Workbench final : public QDialog {
         start->setMinimumHeight(34);
         f->addRow("",start);
         f->addRow(new QLabel("<b>New cartridge</b>"));
-        for (int value:{256,1024,2048}) size->addItem(QString::number(value)+" MiB",value);
+        for (int value:{128,256,512,1024,2048}) size->addItem(QString::number(value)+" MiB",value);
         portRow(f);
         f->addRow("",button("Import from EeviCart (read only)…",[this]{importCart(true);}));
+        size->setCurrentIndex(1);
         auto layout=new QHBoxLayout;
         layout->addWidget(size);
         layout->addWidget(new QLabel("Clusters"));
@@ -393,9 +395,14 @@ class Workbench final : public QDialog {
         auto updateClusters=[this] {
             int prior=cluster->currentData().toInt();
             cluster->clear();
-            for (int value:{32,64,16})
-                if (value!=16 || size->currentData().toInt()<=1024)
-                    cluster->addItem(QString::number(value)+" KiB",value);
+            for (int value:{64,32,16}) {
+                unsigned bits=udisk_format_type(size->currentData().toUInt()*2048,value);
+                if (!bits) continue;
+                auto title=QString("FAT%1  %2 KiB").arg(bits).arg(value);
+                if (value==64) title+=" (recommended)";
+                if (bits==32) title+=" (experimental)";
+                cluster->addItem(title,value);
+            }
             cluster->setCurrentIndex(qMax(0,cluster->findData(prior)));
         };
         connect(size,qOverload<int>(&QComboBox::currentIndexChanged),this,updateClusters);

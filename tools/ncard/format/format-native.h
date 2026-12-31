@@ -12,6 +12,25 @@ enum {
     UDISK_NATIVE_RECORD = UDISK_NATIVE_PAGE + UDISK_NATIVE_SPARE,
 };
 
+static inline uint32_t udisk_legacy_word(const uint8_t *p)
+{
+    return p[0] | (uint32_t)p[1]<<8 | (uint32_t)p[2]<<16 | (uint32_t)p[3]<<24;
+}
+
+// Every group of eight pages shares one virtual chunk tag. The sequence
+// identifies its physical erase block relative to the 2 MiB legacy data base.
+static inline bool udisk_legacy_record(const uint8_t *s, uint32_t page, uint32_t *tag)
+{
+    if (!(page % 8)) *tag = udisk_legacy_word(s);
+    uint32_t parity = udisk_legacy_word(s+8), copy = udisk_legacy_word(s+12);
+    if (page < 8*128 || (*tag & 127) != 4 || (*tag >> 7) >= 0x20000 ||
+        udisk_legacy_word(s) != *tag || udisk_legacy_word(s+4) != page/128-8 ||
+        parity >= UDISK_NATIVE_PAGE || (copy != parity && copy != ~parity) ||
+        udisk_legacy_word(s+16) > 255) return false;
+    for (unsigned i=20; i<UDISK_NATIVE_SPARE; ++i) if (s[i]!=255) return false;
+    return true;
+}
+
 enum udisk_native_format_stage {
     UDISK_FORMAT_CHECK,
     UDISK_FORMAT_BITMAP,
@@ -45,6 +64,9 @@ bool udisk_native_quick_format(const struct udisk_native_format_io *io, uint32_t
 bool udisk_native_full_format(const struct udisk_native_format_io *io, uint32_t chip_sectors,
                               uint32_t erase_pages, struct udisk_native_format_report *report);
 
+bool udisk_native_cluster_format(const struct udisk_native_format_io *io, uint32_t sectors,
+                                 uint32_t pages, struct udisk_native_format_report *r,
+                                 bool full, unsigned kib, uint32_t *data_lba);
 bool udisk_native_aligned_32k_format(const struct udisk_native_format_io *io,
                                     uint32_t chip_sectors, uint32_t erase_pages,
                                     struct udisk_native_format_report *report, uint32_t *data_lba);
