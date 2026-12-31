@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
+#include <QElapsedTimer>
 #include "NCardLab.h"
 #include "NCard.h"
 #include "NCardEevi.h"
@@ -73,6 +74,9 @@ static int importNand(int argc,char **argv)
     QFile out(tmp.filePath("nand.bin"));
     if (!out.open(QFile::WriteOnly|QFile::NewOnly)) return 2;
     QCryptographicHash hash(QCryptographicHash::Sha256);
+    QElapsedTimer clock;
+    clock.start();
+    std::fprintf(stderr,"Reading %u pages including spare bytes...\n",rows);
     QByteArray first;
     for (unsigned row=0;row<rows;row+=512) {
         QByteArray chunk;
@@ -85,8 +89,6 @@ static int importNand(int argc,char **argv)
                 }
             }
             if (!row) first=chunk.left(2112);
-            if (!(row%8192) || row+512==rows)
-                std::fprintf(stderr,"Read %u of %u pages (%u%%)\n",row+512,rows,(row+512)*100/rows);
         } else chunk=mainFile.read(512*stride);
         if (chunk.size()!=512*stride) return 2;
         if (argc==5) {
@@ -102,6 +104,10 @@ static int importNand(int argc,char **argv)
         }
         if (out.write(chunk)!=chunk.size()) return 2;
         hash.addData(chunk);
+        if (!row || clock.elapsed()>=1000 || row+512==rows) {
+            std::fprintf(stderr,"Read %u of %u pages (%u%%)\n",row+512,rows,(row+512)*100/rows);
+            clock.restart();
+        }
     }
     if (reader) {
         uint8_t again[2112];
@@ -109,10 +115,10 @@ static int importNand(int argc,char **argv)
             std::fputs("Cartridge changed or became unreadable. No cart published.\n",stderr);
             return 1;
         }
-        std::fputs("Verifying saved NAND and spare bytes...\n",stderr);
     } else if (!mainFile.atEnd() || (argc==5 && !spare.atEnd())) return 2;
     if (!out.flush()) return 2;
     out.close();
+    std::fputs("Verifying saved NAND and spare bytes...\n",stderr);
     QCryptographicHash check(QCryptographicHash::Sha256);
     if (!out.open(QFile::ReadOnly) || !check.addData(&out) || hash.result()!=check.result()) return 2;
     out.close();
@@ -133,6 +139,8 @@ int runDrive(int,char**);
 int NCardLab::worker(int argc,char **argv) try
 {
     if (argc<1) return 2;
+    // GUI workers inherit pipes on Windows. Flush status during long transfers.
+    std::setvbuf(stderr,nullptr,_IONBF,0);
     const auto op=argv[0];
 #ifdef NCARD_EXPLORER
     if (!strcmp(op,"drive")) return runDrive(argc,argv);

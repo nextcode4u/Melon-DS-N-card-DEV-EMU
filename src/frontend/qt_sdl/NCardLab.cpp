@@ -142,8 +142,27 @@ class Workbench final : public QDialog {
         connect(&process,&QProcess::errorOccurred,&wait,[&](QProcess::ProcessError code){
             if (code==QProcess::FailedToStart) wait.quit();
         });
+        const bool importing=args.value(0)=="capture" || args.value(0)=="import";
+        QByteArray pending;
         auto drain=[&] {
             auto data=process.readAllStandardOutput();
+            if (importing) {
+                pending+=data;
+                int end;
+                while ((end=pending.indexOf('\n'))>=0) {
+                    const auto line=pending.left(end).trimmed();
+                    pending.remove(0,end+1);
+                    int pages,total;
+                    if (line.startsWith("Read ") &&
+                        std::sscanf(line.constData(),"Read %d of %d",&pages,&total)==2 &&
+                        pages>=0 && pages<=total && total>0) {
+                        busy->setRange(0,total);
+                        busy->setValue(pages);
+                    } else if (line.startsWith("Verifying ")) busy->setRange(0,0);
+                    message(QString::fromLocal8Bit(line));
+                }
+                return;
+            }
             if (!data.isEmpty()) message(QString::fromLocal8Bit(data).trimmed());
         };
         connect(&process,&QProcess::readyReadStandardOutput,&wait,drain);
@@ -170,6 +189,8 @@ class Workbench final : public QDialog {
         process.start(QCoreApplication::applicationFilePath(),args);
         if (process.state()!=QProcess::NotRunning) wait.exec();
         drain();
+        if (!pending.isEmpty()) message(QString::fromLocal8Bit(pending));
+        busy->setRange(0,0);
 #ifdef NCARD_EXPLORER
         if (driveProcess==&process) {
             watch.stop();

@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Pseudo-terminal reader. Reject commands outside each test mode’s protocol."""
 import os
+from pathlib import Path
 import pty
 import select
 import struct
@@ -38,7 +39,12 @@ def run(program, case):
     capture = case.startswith("capture-")
     if capture:
         cmd = [cmd[0], "--ncard-tool", "capture", os.ttyname(slave), "copy"]
-    proc = subprocess.Popen(cmd, cwd=work.name)
+    log = Path(work.name) / "capture.log"
+    if capture:
+        with open(log, "wb") as stream:
+            proc = subprocess.Popen(cmd, cwd=work.name, stderr=stream)
+    else:
+        proc = subprocess.Popen(cmd, cwd=work.name)
     staged = bytearray()
     stored = None
     status = False
@@ -171,6 +177,9 @@ def run(program, case):
                     if case == "alias":
                         row = 0
                         injected = True
+                    if capture and row == 513:
+                        with open(log, "rb") as stream:
+                            assert b"Read 512 of 65536 pages" in stream.read()
                     if (case == "disconnect" and row == 0x4000) or (case=="capture-fail-64" and row==513):
                         reply(0x60, b"\0")
                         injected = True
@@ -209,7 +218,7 @@ def run(program, case):
             if case == "capture-fail-64":
                 assert injected and proc.returncode != 0 and not os.path.exists(folder)
                 return
-            assert proc.returncode == 0 and not (programmed or erased or writes)
+            assert proc.returncode == 0 and not (programmed or erased or writes), (proc.returncode, log.read_bytes()[-600:])
             with open(os.path.join(folder, "id.txt")) as f:
                 assert int(f.read(), 0) == chip
             with open(os.path.join(folder, "nand.bin"), "rb") as f:
