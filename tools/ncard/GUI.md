@@ -4,11 +4,23 @@ Open **N-Card** on the menu bar or press **Ctrl+Shift+N**. The bundled Windows b
 
 ## Start with a virtual cart
 
-1. Choose an empty workspace in **Virtual cart**. Pick a capacity and optionally add your own games, stock backup or cheats.
+1. Choose an empty workspace in **Virtual cart**. Pick a capacity and cluster size. The 16 KiB option requires a cart of 1 GiB or smaller. Optionally add your own games, stock backup or cheats.
 2. Select **Create cart and install XuluDisk**. Allow room for both the temporary filesystem and the NAND image.
-3. Pick a launcher and select **Start emulation**. Close the emulation window to return to the tools. Use the arrow keys, A/B/X/Y, L/R, T for Start and S for Select.
+3. Pick a launcher and select **Start emulation**. Close the emulation window to return to the tools. Lab sessions inherit the active melonDS keyboard, hotkeys and controller mappings. With no controls configured, use the arrow keys, A/B/X/Y, L/R, T for Start and S for Select.
 
 To reopen a cart, browse to its folder. Keep `nand.bin`, `id.txt`, `changes.ncs` and any journal branches together. The journal holds changes made during emulation. Back up the whole folder with emulation closed.
+
+## Import an N-Card
+
+In **Virtual cart**, choose the EeviCart serial port and **Import from EeviCart
+(read only)**. Enter a new subfolder name. Keep the reader connected until
+the copy verifies. The app reads the NAND ID, copies 2,048 data bytes and
+64 spare bytes per page, and checks the saved image before opening the new
+virtual cart. SRAM requires a separate backup. Allow 2,112 MiB for a 2 GiB cart.
+
+A main-only `nrio-full.bin` and a block-0 `spare.bin` cannot recreate the
+whole cartridge. For example, the 2 GiB model needs 64 MiB of spare bytes.
+Use a matching full capture or read the original cart with EeviCart.
 
 ## Work with backups
 

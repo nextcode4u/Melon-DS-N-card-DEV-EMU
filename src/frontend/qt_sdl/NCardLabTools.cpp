@@ -6,6 +6,7 @@
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
+#include <QStorageInfo>
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -34,18 +35,37 @@ int ncRebuild(int,char**);
 // fresh staging directory, then validated without altering the source.
 static int importNand(int argc,char **argv)
 {
-    if (argc!=4 && argc!=5) return 2;
-    bool valid=false;
-    unsigned id=QString::fromLatin1(argv[1]).toUInt(&valid,16);
-    unsigned rows=melonDS::NDSCart::EeviReader::pageCount(id);
-    if (!valid || !rows) return 2;
-    QFile mainFile(QString::fromLocal8Bit(argv[2]));
-    QFile spare(argc==5 ? QString::fromLocal8Bit(argv[4]) : QString());
+    const bool reader=!strcmp(argv[0],"capture");
+    if ((reader && argc!=3) || (!reader && argc!=4 && argc!=5)) return 2;
+    const auto dest=QString::fromLocal8Bit(argv[reader?2:3]);
+    if (dest.trimmed().isEmpty() || dest=="." || dest==".." || dest.contains('/') ||
+        dest.contains('\\') || dest.contains(':') || QFileInfo::exists(dest)) return 2;
+    melonDS::NDSCart::EeviReader cart;
+    QFile mainFile,spare;
+    unsigned id=0;
+    if (reader) {
+        if (!cart.openPort(argv[1]) || !cart.probe()) return 1;
+        id=cart.id;
+    } else {
+        bool valid=false;
+        id=QString::fromLatin1(argv[1]).toUInt(&valid,16);
+        if (!valid) return 2;
+        mainFile.setFileName(QString::fromLocal8Bit(argv[2]));
+        if (argc==5) spare.setFileName(QString::fromLocal8Bit(argv[4]));
+    }
+    const unsigned rows=melonDS::NDSCart::EeviReader::pageCount(id);
+    if (!rows) return 2;
     const qint64 stride=argc==5?2048:2112;
-    auto dest=QString::fromLocal8Bit(argv[3]);
-    if (QFileInfo::exists(dest) || !mainFile.open(QFile::ReadOnly) || mainFile.size()!=rows*stride ||
-        (argc==5 && (!spare.open(QFile::ReadOnly) || spare.size()!=rows*64LL))) {
-        std::fputs("Check the chip ID and file lengths. Main-only captures require a matching full spare file.\n",stderr);
+    if (!reader && (!mainFile.open(QFile::ReadOnly) || mainFile.size()!=rows*stride ||
+        (argc==5 && (!spare.open(QFile::ReadOnly) || spare.size()!=rows*64LL)))) {
+        std::fprintf(stderr,"Need %lld interleaved bytes, or %lld main plus %lld spare bytes. "
+                     "A block-0 spare covers only the first block. Use Import from EeviCart for a complete copy.\n",
+                     rows*2112LL,rows*2048LL,rows*64LL);
+        return 2;
+    }
+    QStorageInfo storage(QDir::currentPath());
+    if (storage.isReady() && storage.bytesAvailable()>=0 && storage.bytesAvailable()<rows*2112LL) {
+        std::fprintf(stderr,"Need %llu MiB free for the complete virtual cart.\n",rows*2112ULL>>20);
         return 2;
     }
     QTemporaryDir tmp(".import-XXXXXX");
@@ -53,8 +73,21 @@ static int importNand(int argc,char **argv)
     QFile out(tmp.filePath("nand.bin"));
     if (!out.open(QFile::WriteOnly|QFile::NewOnly)) return 2;
     QCryptographicHash hash(QCryptographicHash::Sha256);
+    QByteArray first;
     for (unsigned row=0;row<rows;row+=512) {
-        QByteArray chunk=mainFile.read(512*stride);
+        QByteArray chunk;
+        if (reader) {
+            chunk.resize(512*2112);
+            for (unsigned i=0;i<512;i++) {
+                if (!cart.readPage(row+i,reinterpret_cast<uint8_t *>(chunk.data()+i*2112))) {
+                    std::fprintf(stderr,"Reader stopped on page %u. No cart published.\n",row+i);
+                    return 1;
+                }
+            }
+            if (!row) first=chunk.left(2112);
+            if (!(row%8192) || row+512==rows)
+                std::fprintf(stderr,"Read %u of %u pages (%u%%)\n",row+512,rows,(row+512)*100/rows);
+        } else chunk=mainFile.read(512*stride);
         if (chunk.size()!=512*stride) return 2;
         if (argc==5) {
             auto extra=spare.read(512*64);
@@ -70,7 +103,15 @@ static int importNand(int argc,char **argv)
         if (out.write(chunk)!=chunk.size()) return 2;
         hash.addData(chunk);
     }
-    if (!mainFile.atEnd() || (argc==5 && !spare.atEnd()) || !out.flush()) return 2;
+    if (reader) {
+        uint8_t again[2112];
+        if (!cart.readPage(0,again) || std::memcmp(again,first.constData(),sizeof again)) {
+            std::fputs("Cartridge changed or became unreadable. No cart published.\n",stderr);
+            return 1;
+        }
+        std::fputs("Verifying saved NAND and spare bytes...\n",stderr);
+    } else if (!mainFile.atEnd() || (argc==5 && !spare.atEnd())) return 2;
+    if (!out.flush()) return 2;
     out.close();
     QCryptographicHash check(QCryptographicHash::Sha256);
     if (!out.open(QFile::ReadOnly) || !check.addData(&out) || hash.result()!=check.result()) return 2;
@@ -96,7 +137,7 @@ int NCardLab::worker(int argc,char **argv) try
 #ifdef NCARD_EXPLORER
     if (!strcmp(op,"drive")) return runDrive(argc,argv);
 #endif
-    if (!strcmp(op,"import")) return importNand(argc,argv);
+    if (!strcmp(op,"import") || !strcmp(op,"capture")) return importNand(argc,argv);
     if (!strcmp(op,"image")) return ncImage(argc,argv);
     if (!strcmp(op,"install")) return ncFirmware(argc,argv);
     if (!strcmp(op,"fault")) return ncFault(argc,argv);

@@ -368,7 +368,7 @@ MainWindow::MainWindow(int id, EmuInstance* inst, QWidget* parent) :
         {
 #ifdef NCARD_LAB
             if (!qEnvironmentVariableIsSet("MELONDS_LAB_SESSION"))
-                NCardLab::addMenu(menubar,this);
+                NCardLab::addMenu(menubar,this,emuInstance->instanceID);
 #endif
             QMenu * menu = menubar->addMenu("System");
 

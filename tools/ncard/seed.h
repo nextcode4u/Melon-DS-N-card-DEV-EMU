@@ -17,7 +17,7 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
     const char *stock = getenv("NC_BANKS");
     const char *cheats = getenv("NC_CHEATS");
     rewind(out);
-    if (fread(boot, 1, 512, out) != 512 || (boot[13] != 64 && boot[13] != 128) ||
+    if (fread(boot, 1, 512, out) != 512 || (boot[13] != 32 && boot[13] != 64 && boot[13] != 128) ||
         boot[16] != 2 || word16(boot + 17) < 512)
         return false;
     const unsigned sectors = boot[13], clusterBytes = sectors * 512;

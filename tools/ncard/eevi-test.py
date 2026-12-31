@@ -34,7 +34,11 @@ def run(program, case):
     if case == "scratch-preview":
         options = []
     work = tempfile.TemporaryDirectory()
-    proc = subprocess.Popen([os.path.abspath(program), os.ttyname(slave), *options], cwd=work.name)
+    cmd = [os.path.abspath(program), os.ttyname(slave), *options]
+    capture = case.startswith("capture-")
+    if capture:
+        cmd = [cmd[0], "--ncard-tool", "capture", os.ttyname(slave), "copy"]
+    proc = subprocess.Popen(cmd, cwd=work.name)
     staged = bytearray()
     stored = None
     status = False
@@ -167,7 +171,7 @@ def run(program, case):
                     if case == "alias":
                         row = 0
                         injected = True
-                    if case == "disconnect" and row == 0x4000:
+                    if (case == "disconnect" and row == 0x4000) or (case=="capture-fail-64" and row==513):
                         reply(0x60, b"\0")
                         injected = True
                         continue
@@ -200,6 +204,21 @@ def run(program, case):
             else:
                 assert cmd in (0x90, 0x9f)
             reply(op, data)
+        if capture:
+            folder = os.path.join(work.name, "copy")
+            if case == "capture-fail-64":
+                assert injected and proc.returncode != 0 and not os.path.exists(folder)
+                return
+            assert proc.returncode == 0 and not (programmed or erased or writes)
+            with open(os.path.join(folder, "id.txt")) as f:
+                assert int(f.read(), 0) == chip
+            with open(os.path.join(folder, "nand.bin"), "rb") as f:
+                for i in range(65536):
+                    record = f.read(2112)
+                    assert len(record)==2112 and record[:4]==u32(i) and record[-1]==0xab
+                assert not f.read(1)
+            assert os.path.exists(os.path.join(folder,"changes.ncs"))
+            return
         if service:
             assert proc.returncode == 0
             assert writes == int(not drive and case in ("service-ok","service-bad-save","service-bad-page","service-bad-erase"))
@@ -221,6 +240,12 @@ def run(program, case):
         os.close(slave)
         work.cleanup()
 
+
+if sys.argv[1]=="--capture":
+    for scenario in ("capture-fail-64", "capture-ok-64"):
+        run(sys.argv[2], scenario)
+        print("EeviCart PASS", scenario)
+    sys.exit(0)
 
 for scenario in ("ok", "crc", "empty", "alias", "disconnect"):
     run(sys.argv[1], scenario)

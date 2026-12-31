@@ -389,7 +389,7 @@ int main(int argc, char** argv)
         const bool twl=qEnvironmentVariableIsSet("MELONDS_NCARD_DSI");
         auto keys=Config::GetLocalTable(0).GetTable("Keyboard");
         // Lab sessions have a private profile. Seed only unconfigured controls.
-        if (keys.GetInt("A")==-1 && keys.GetInt("B")==-1 && keys.GetInt("Start")==-1) {
+        if (!NCardLab::inheritControls() && keys.GetInt("A")==-1 && keys.GetInt("B")==-1 && keys.GetInt("Start")==-1) {
             for (char button:std::string("ABXYLR")) keys.SetInt(std::string(1,button),button);
             keys.SetInt("Select",Qt::Key_S);
             keys.SetInt("Start",Qt::Key_T);

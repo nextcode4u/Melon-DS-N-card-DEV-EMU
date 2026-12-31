@@ -3,6 +3,7 @@
 class QMenuBar;
 class QWidget;
 namespace NCardLab {
-void addMenu(QMenuBar*, QWidget*);
+void addMenu(QMenuBar*, QWidget*, int instance);
+bool inheritControls();
 int worker(int argc, char **argv);
 }

@@ -18,8 +18,12 @@ int main(int argc, char **argv)
     if(argc==5 && !strcmp(argv[1],"geometry")) return geometry(argv[2],argv[3],argv[4]);
     if(argc<6) {fputs("Missing virtual cart arguments. See WINDOWS.md.\n",stderr);return 2;}
     unsigned mib = atoi(argv[1]), pages = atoi(argv[2]), cluster = atoi(argv[3]);
+    if (cluster==16 && mib>1024) {
+        fputs("16 KiB clusters exceed FAT16 capacity. Choose 32 or 64 KiB.\n",stderr);
+        return 2;
+    }
     assert((mib == 128 || mib == 256 || mib == 512 || mib == 1024 || mib == 2048) &&
-           (pages == 64 || pages == 128) && (cluster == 32 || cluster == 64));
+           (pages == 64 || pages == 128) && (cluster == 16 || cluster == 32 || cluster == 64));
     unsigned erase = pages * PAGE, base = erase * 64, blocks = mib * 1024u * 1024u / erase - 64;
     static uint8_t bad[UDISK_FTL_BAD_BITMAP_BYTES], table[UDISK_FTL_TABLE_BYTES];
     // Relocate the block containing the boot sector to the last good slot.
@@ -38,7 +42,7 @@ int main(int argc, char **argv)
         static uint8_t work[UDISK_FORMAT_WORKSPACE_BYTES];
         struct udisk_format_io io = {out, write_sectors};
         uint32_t start;
-        assert(cluster == 32 ? udisk_format_aligned_32k(&io, count, work, &start)
+        assert(cluster != 64 ? udisk_format_aligned(cluster*2, &io, count, work, &start)
                              : udisk_format_volume(&io, count, work));
         if (argc > 6 && !seed(out, count, argc - 6, argv + 6))
         {

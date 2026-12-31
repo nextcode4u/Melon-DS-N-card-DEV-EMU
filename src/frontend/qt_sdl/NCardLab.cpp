@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "NCardLab.h"
+#include "EmuInstance.h"
 #include "NCardPorts.h"
 #include <QtWidgets>
 #include <QProcess>
@@ -11,6 +12,24 @@ namespace NCardLab {
 namespace {
 using Action=std::function<void()>;
 
+// Pass only input settings to the isolated lab profile. The child can use
+// the parent's unsaved controls without opening its TOML file for writing.
+QStringList inputPaths() {
+    QStringList paths{"JoystickID"};
+    for (const QString &prefix : {QString("Keyboard."),QString("Joystick.")}) {
+        for (const char *button:EmuInstance::buttonNames) paths << prefix+button;
+        for (const char *hotkey:EmuInstance::hotkeyNames) paths << prefix+hotkey;
+    }
+    return paths;
+}
+
+QString controls(int instance) {
+    auto table=Config::GetLocalTable(instance);
+    QStringList values;
+    for (const auto &key:inputPaths()) values << QString::number(table.GetInt(key.toStdString()));
+    return values.join(',');
+}
+
 class Workbench final : public QDialog {
     QTabWidget *tabs=new QTabWidget;
     QLineEdit *folder=new QLineEdit;
@@ -18,6 +37,7 @@ class Workbench final : public QDialog {
     QWidget *portBar=new QWidget;
     QComboBox *branch=new QComboBox;
     QComboBox *size=new QComboBox;
+    QComboBox *cluster=new QComboBox;
     QComboBox *launch=new QComboBox;
     QComboBox *fault=new QComboBox;
     QSpinBox *row=new QSpinBox,*bits=new QSpinBox,*seed=new QSpinBox;
@@ -26,6 +46,7 @@ class Workbench final : public QDialog {
     QProgressBar *busy=new QProgressBar;
     QWidget *settings=new QWidget;
     QSettings prefs{"NCardLab","melonDS"};
+    const int instance;
     bool working=false;
 #ifdef NCARD_EXPLORER
     QPushButton *eject=new QPushButton("Eject drive");
@@ -112,6 +133,7 @@ class Workbench final : public QDialog {
             if (key.startsWith("NC_") || key.startsWith("MELONDS_NCARD") || key.startsWith("MELONDS_LAB_"))
                 clean.remove(key);
         clean.insert(env);
+        if (game) clean.insert("MELONDS_LAB_INPUT", controls(instance));
         process.setProcessEnvironment(clean);
         process.setProcessChannelMode(QProcess::MergedChannels);
         QEventLoop wait;
@@ -204,7 +226,8 @@ class Workbench final : public QDialog {
         if (storage.isValid() && storage.bytesAvailable()<(qint64(mb.toInt())*2200+32768)*1024) {
             message("Insufficient space to build this image.");return false;
         }
-        QStringList args={"image",mb,"128","32","fat",prefix+"fat.bin",menu};
+        const auto kib=cluster->currentData().toString();
+        QStringList args={"image",mb,"128",kib,"fat",prefix+"fat.bin",menu};
         QProcessEnvironment env;
         if (!stock.isEmpty()) env.insert("NC_BANKS",stock);
         if (!cheats.isEmpty()) env.insert("NC_CHEATS",cheats);
@@ -233,7 +256,7 @@ class Workbench final : public QDialog {
             args<<game;
         }
         message("Building a "+mb+" MiB cartridge…");
-        if (!run(args,env) || !run({"image",mb,"128","32",prefix+"fat.bin",prefix+"nand.bin"})) return false;
+        if (!run(args,env) || !run({"image",mb,"128",kib,prefix+"fat.bin",prefix+"nand.bin"})) return false;
         message("Installing and verifying XuluDisk…");
         if (!run({"install",prefix+"nand.bin",id,prefix+"changes.ncs",disk,prefix+"readback.nds"})) return false;
         QFile info(tmp.filePath("id.txt"));
@@ -298,6 +321,53 @@ class Workbench final : public QDialog {
         message("Starting "+title+". Close the emulation window to return here.");
         return run({path(rom)},env,true);
     }
+    void importCart(bool reader) {
+        QStringList args;
+        if (reader) {
+            if (!connectPort()) return;
+            args=QStringList{"capture",port->portName()};
+        } else {
+            auto file=QFileDialog::getOpenFileName(this,"Select a full interleaved or main NAND capture",root());
+            if (file.isEmpty()) return;
+            bool ok=false;
+            auto id=QInputDialog::getText(this,"Cartridge geometry","NAND ID from Check Cart (8 hex digits)",QLineEdit::Normal,{},&ok).trimmed();
+            if (!ok) return;
+            if (!QRegularExpression("^[0-9A-Fa-f]{8}$").match(id).hasMatch()) {
+                message("Enter eight hexadecimal digits.");return;
+            }
+            args=QStringList{"import",id,file};
+        }
+        bool ok=false;
+        auto dest=QInputDialog::getText(this,"New cartridge",reader ?
+            "Read the full NAND and spare data into a new subfolder. Keep the reader connected. SRAM is separate." :
+            "New subfolder in the workspace",QLineEdit::Normal,"Imported",&ok).trimmed();
+        if (!ok) return;
+        if (!QRegularExpression("^[a-zA-Z0-9_ -]{1,64}$").match(dest).hasMatch() || QFileInfo::exists(path(dest))) {
+            message("Choose a new folder name using letters, digits, spaces, - or _.");return;
+        }
+        args<<dest;
+        if (!reader) {
+            const qint64 bytes=QFileInfo(args[2]).size();
+            if (bytes>0 && !(bytes & (bytes-1))) {
+                const auto needed=bytes/2048*64;
+                auto extra=QFileDialog::getOpenFileName(this,QString("Full spare file (%1 MiB), not block 0").arg(needed>>20),root());
+                if (extra.isEmpty()) return;
+                if (QFileInfo(extra).size()!=needed) {
+                    message(QString("This image needs %1 MiB of spare data. A block-0 backup only covers one block. "
+                                    "Use Virtual cart → Import from EeviCart with the original cart inserted.").arg(needed>>20));
+                    return;
+                }
+                args<<extra;
+            }
+        }
+        job([&] {
+            if (!run(args)) return false;
+            folder->setText(path(dest));
+            launch->setCurrentIndex(3);
+            tabs->setCurrentIndex(0);
+            return true;
+        });
+    }
     void virtualPage() {
         auto f=tab("Virtual cart","Use an existing cartridge folder, or choose a new folder to create one. Sessions write to the selected journal. The NAND base stays unchanged.");
         launch->addItem("XuluDisk  ·  Cold boot","BootLab.nds");
@@ -314,7 +384,23 @@ class Workbench final : public QDialog {
         f->addRow("",start);
         f->addRow(new QLabel("<b>New cartridge</b>"));
         for (int value:{256,1024,2048}) size->addItem(QString::number(value)+" MiB",value);
-        f->addRow("Capacity",size);
+        portRow(f);
+        f->addRow("",button("Import from EeviCart (read only)…",[this]{importCart(true);}));
+        auto layout=new QHBoxLayout;
+        layout->addWidget(size);
+        layout->addWidget(new QLabel("Clusters"));
+        layout->addWidget(cluster);
+        auto updateClusters=[this] {
+            int prior=cluster->currentData().toInt();
+            cluster->clear();
+            for (int value:{32,64,16})
+                if (value!=16 || size->currentData().toInt()<=1024)
+                    cluster->addItem(QString::number(value)+" KiB",value);
+            cluster->setCurrentIndex(qMax(0,cluster->findData(prior)));
+        };
+        connect(size,qOverload<int>(&QComboBox::currentIndexChanged),this,updateClusters);
+        updateClusters();
+        f->addRow("Capacity",layout);
         auto inputs=new QHBoxLayout;
         inputs->addWidget(button("Games…",[this]{
             auto paths=QFileDialog::getOpenFileNames(this,"Add games and homebrew",root(),"DS files (*.nds *.4mb *.4MB);;All files (*)");
@@ -331,7 +417,7 @@ class Workbench final : public QDialog {
         inputs->addWidget(button("Clear",[this]{games.clear();stock.clear();cheats.clear();message("Optional files cleared.");}));
         f->addRow("Optional files",inputs);
         f->addRow("",button("Create cart and install XuluDisk",[this]{job([this]{return create();});}));
-        f->addRow(note("Controls    Arrow keys · A B X Y · L R · T Start · S Select"));
+        f->addRow(note("Uses your melonDS input settings. With no mappings, use the arrow keys, A B X Y L R, T for Start and S for Select."));
     }
 #ifdef NCARD_EXPLORER
     void mountDrive(bool physical) {
@@ -453,34 +539,7 @@ class Workbench final : public QDialog {
         });}));
         f->addRow("Virtual SD",sd);
 #endif
-        f->addRow("Raw NAND",button("Import capture to a new virtual cart…",[this]{
-            auto file=QFileDialog::getOpenFileName(this,"Select a full interleaved or main NAND capture",root());
-            if (file.isEmpty()) return;
-            bool ok=false;
-            auto id=QInputDialog::getText(this,"Cartridge geometry","NAND ID from Check Cart (8 hex digits)",QLineEdit::Normal,{},&ok).trimmed();
-            if (!ok) return;
-            if (!QRegularExpression("^[0-9A-Fa-f]{8}$").match(id).hasMatch()) {
-                message("Enter eight hexadecimal digits.");return;
-            }
-            auto dest=QInputDialog::getText(this,"New cartridge","New subfolder in the workspace",QLineEdit::Normal,"Imported",&ok).trimmed();
-            if (!ok) return;
-            if (!QRegularExpression("^[a-zA-Z0-9_ -]{1,64}$").match(dest).hasMatch() || QFileInfo::exists(path(dest))) {
-                message("Choose a new folder name using letters, digits, spaces, - or _.");return;
-            }
-            QStringList args={"import",id,file,dest};
-            auto bytes=QFileInfo(file).size();
-            if (bytes>0 && !(bytes & (bytes-1))) {
-                auto extra=QFileDialog::getOpenFileName(this,"Select matching spare bytes, 64 per page",root());
-                if (extra.isEmpty()) return;
-                args<<extra;
-            }
-            job([&] {
-                if (!run(args)) return false;
-                folder->setText(path(dest));
-                launch->setCurrentIndex(3);
-                return true;
-            });
-        }));
+        f->addRow("Raw NAND",button("Import capture to a new virtual cart…",[this]{importCart(false);}));
         f->addRow("Virtual cart",button("Export filesystem and SRAM…",[this] {
             if (!cart()) return;
             auto dst=QFileDialog::getSaveFileName(this,"Save a new logical FAT image",path("volume.img"));
@@ -568,7 +627,7 @@ class Workbench final : public QDialog {
         }));
     }
 public:
-    Workbench(QWidget* parent,int page):QDialog(parent) {
+    Workbench(QWidget* parent,int page,int id):QDialog(parent),instance(id) {
         setWindowTitle("N-Card Lab");resize(660,630);
         auto main=new QVBoxLayout(this);
         main->setContentsMargins(18,16,18,14);
@@ -631,7 +690,28 @@ public:
     }
 };
 }
-void addMenu(QMenuBar* bar,QWidget* parent) {
+bool inheritControls() {
+    const auto input=qEnvironmentVariable("MELONDS_LAB_INPUT").split(',');
+    const auto paths=inputPaths();
+    if (input.size()!=paths.size()) return false;
+    QList<int> values;
+    bool mapped=false;
+    for (int i=0;i<input.size();++i) {
+        bool ok=false;
+        const int val=input[i].toInt(&ok);
+        if (!ok) return false;
+        values << val;
+        if (i>0 && !paths[i].contains(".HK_") && val!=-1) mapped=true;
+    }
+    auto table=Config::GetLocalTable(0);
+    for (int i=0;i<paths.size();++i) {
+        if (!mapped && i>0 && !paths[i].contains(".HK_")) continue;
+        table.SetInt(paths[i].toStdString(),values[i]);
+    }
+    return mapped;
+}
+
+void addMenu(QMenuBar* bar,QWidget* parent,int instance) {
     auto menu=bar->addMenu("&N-Card");
     int i=0;
     QStringList pages={"Virtual cart…","EeviCart…","Files and saves…","Diagnostics…"};
@@ -639,7 +719,7 @@ void addMenu(QMenuBar* bar,QWidget* parent) {
     pages<<"Mount drive…";
 #endif
     for (QString label:pages) {
-        auto action=menu->addAction(label,parent,[parent,i]{Workbench(parent,i).exec();});
+        auto action=menu->addAction(label,parent,[parent,i,instance]{Workbench(parent,i,instance).exec();});
         if (!i) action->setShortcut(QKeySequence("Ctrl+Shift+N"));
         ++i;
     }
