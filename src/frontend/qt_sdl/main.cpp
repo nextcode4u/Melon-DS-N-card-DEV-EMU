@@ -402,7 +402,11 @@ int main(int argc, char** argv)
         config.SetInt("Emu.ConsoleType",twl?1:0);
         config.SetBool("Emu.DirectBoot",true);
         config.SetBool("Emu.ExternalBIOSEnable",false);
-        config.SetBool("DSi.ExternalBIOSEnable",false);
+        const QString systemFiles=qEnvironmentVariable("MELONDS_LAB_DSI_SYSTEM");
+        const bool useExternal=twl && !systemFiles.isEmpty();
+        config.SetBool("DSi.ExternalBIOSEnable",useExternal);
+        for (const char *key : {"BIOS7Path","BIOS9Path","FirmwarePath"})
+            config.SetQString(std::string("DSi.")+key,useExternal ? QDir(systemFiles).filePath(key) : QString());
         config.SetString("DSi.NANDPath","");
         config.SetBool("DLDI.Enable",false);
         config.SetBool("DSi.SD.Enable",twl);

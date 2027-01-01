@@ -8,6 +8,17 @@ Open **N-Card** on the menu bar or press **Ctrl+Shift+N**. The bundled Windows b
 2. Select **Create cart and install XuluDisk**. Allow room for both the temporary filesystem and the NAND image.
 3. Pick a launcher and select **Start emulation**. Close the emulation window to return to the tools. Lab sessions inherit the active melonDS keyboard, hotkeys and controller mappings. With no controls configured, use the arrow keys, A/B/X/Y, L/R, T for Start and S for Select.
 
+**Controller model** defaults to automatic. Choose Generic for strict
+mapping, DS-Linker for measured map aliases and timing, or Sunny Flash for
+estimated timing. The virtual cart retains its actual NAND ID and geometry.
+Match the controller selection when restoring a checkpoint.
+
+When external DSi BIOS files are enabled in melonDS, lab sessions copy
+both DSi BIOS files and firmware to a temporary folder. They use direct
+boot without the console NAND. The temporary files are removed on normal
+exit. If a game stops during native startup with the built-in BIOS,
+try configured DSi system files or select DS mode in XuluMenu.
+
 To reopen a cart, browse to its folder. Keep `nand.bin`, `id.txt`, `changes.ncs` and any journal branches together. The journal holds changes made during emulation. Back up the whole folder with emulation closed.
 
 ## Import an N-Card
@@ -48,7 +59,7 @@ Use **N-Card → Mount drive** on Windows x64 with [WinFsp 2.1](https://github.c
 
 The drive shows files from the mapped FAT volume. Formatting, Windows disk repair, raw NAND and SRAM access are outside this interface. Decline Windows format or repair offers. Use the nrioTool browser for old layouts without a compatible map.
 
-**Physical writing is experimental.** The service build uses ECR01 firmware 0.7.0. The reader checks the NAND ID and geometry and the NRIO driver validates the map. No cartridge brand or fixed storage capacity is required. Explorer uses the mapped data area only. It backs up each changed erase block in a new EeviBackup folder and verifies physical changes. It leaves the cartridge's SRAM alone. Use the separate snapshot command to back up SRAM.
+**Physical writing is experimental.** The service build accepts ECR01 firmware 0.7.x after the transfer check. Physical testing used 0.7.0. The reader checks the NAND ID and geometry and the NRIO driver validates the map. No cartridge brand or fixed storage capacity is required. Explorer uses the mapped data area only. It backs up each changed erase block in a new EeviBackup folder and verifies physical changes. It leaves the cartridge's SRAM alone. Use the separate snapshot command to back up SRAM.
 
 Before enabling writes, the drive compares live FAT entries. Unused table padding is ignored. If copies conflict, the log shows the first affected entry and sectors and the drive opens read-only for backup. A failed FAT read triggers a fresh read-only mount attempt. Run Check Cart in nrioTool before making further changes. No repair is performed on mount.
 

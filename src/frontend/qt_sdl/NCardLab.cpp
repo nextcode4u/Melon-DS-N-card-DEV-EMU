@@ -2,6 +2,7 @@
 #include "NCardLab.h"
 #include "format/runtime.h"
 #include "EmuInstance.h"
+#include "Platform.h"
 #include "NCardPorts.h"
 #include <QtWidgets>
 #include <QProcess>
@@ -40,6 +41,7 @@ class Workbench final : public QDialog {
     QComboBox *size=new QComboBox;
     QComboBox *cluster=new QComboBox;
     QComboBox *launch=new QComboBox;
+    QComboBox *model=new QComboBox;
     QComboBox *fault=new QComboBox;
     QSpinBox *row=new QSpinBox,*bits=new QSpinBox,*seed=new QSpinBox;
     QPlainTextEdit *log=new QPlainTextEdit;
@@ -317,6 +319,7 @@ class Workbench final : public QDialog {
         if (!reader) {
             env.insert("MELONDS_NCARD_STATE",journal());
             env.insert("MELONDS_NCARD_ID",chip());
+            env.insert("MELONDS_NCARD_MODEL",model->currentData().toString());
         }
         if (name=="XuluDisk.nds" && title.startsWith("USB ")) {
             env.remove("MELONDS_NCARD_STATE");
@@ -325,6 +328,24 @@ class Workbench final : public QDialog {
         }
         if (name=="BootLab.nds") env.insert("MELONDS_NCARD_BOOT","1");
         if (name=="nrioTool.nds" || name=="xulumenu.dsi") {
+            // Use private system-file copies. The lab must never open the
+            // user's firmware or console NAND for writing.
+            auto cfg=Config::GetGlobalTable();
+            if (cfg.GetBool("DSi.ExternalBIOSEnable")) {
+                const QDir sys(tmp.path());
+                for (const char *key : {"BIOS7Path","BIOS9Path","FirmwarePath"}) {
+                    auto name=cfg.GetString(std::string("DSi.")+key);
+                    auto from=QString::fromStdString(melonDS::Platform::GetLocalFilePath(name));
+                    QString to=sys.filePath(key);
+                    if (name.empty() || !QFile::copy(from,to) ||
+                        !QFile::setPermissions(to,QFileDevice::ReadOwner|QFileDevice::WriteOwner)) {
+                        message(QString("Check the DSi %1 setting. Could not copy the file.").arg(key));
+                        return false;
+                    }
+                }
+                env.insert("MELONDS_LAB_DSI_SYSTEM",sys.absolutePath());
+                message("Using temporary copies of configured DSi BIOS and firmware.");
+            } else message("Using built-in DSi BIOS. Some games need external DSi system files.");
             QString sd=reader?"EeviCart-Lab/dsi-dumps.img":"ncard-sd.img";
             if (reader && !QDir(root()).mkpath("EeviCart-Lab")) return false;
             QFile index(path(sd+".idx"));
@@ -399,6 +420,12 @@ class Workbench final : public QDialog {
         launch->addItem("XuluDisk  ·  Direct","XuluDisk.nds");
         f->addRow("Launcher",launch);
         f->addRow("Journal",branch);
+        model->addItem("Automatic (NAND ID)","auto");
+        model->addItem("Generic (strict maps)","generic");
+        model->addItem("DS-Linker (measured)","linker");
+        model->addItem("Sunny Flash (estimated)","sunny");
+        model->setToolTip("Virtual sessions only. Keeps the NAND ID, size and erase geometry.");
+        f->addRow("Controller model",model);
         auto start=button("Start emulation",[this]{
             job([this]{return play({},launch->currentData().toString(),launch->currentText());});
         });
@@ -533,7 +560,7 @@ class Workbench final : public QDialog {
         }));
 #ifdef NCARD_EEVI_SERVICE
         f->addRow(new QLabel("<b>N-Card service tools</b>"));
-        f->addRow(note("ECR01 0.7.0. Snapshot mode checks and backs up the cartridge SRAM. Keep the reader connected throughout the session."));
+        f->addRow(note("ECR01 writes require 0.7.x. Snapshot mode checks and backs up the cartridge SRAM. Keep the reader connected throughout the session."));
         f->addRow("",button("Open nrioTool · SRAM snapshot",[this]{
             job([this]{return play("eevisave:","nrioTool.nds","EeviCart read only · SRAM snapshot");});
         }));
