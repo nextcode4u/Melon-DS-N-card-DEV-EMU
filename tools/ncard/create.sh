@@ -19,7 +19,7 @@ if [[ -n ${NC_MENU:-} ]]; then mcopy -i "$out/fat.bin" "$NC_MENU" ::xmenu.dat; f
 if [[ -n ${NC_CHEATS:-} ]]; then mcopy -i "$out/fat.bin" "$NC_CHEATS" ::DSYSTEM/usercheat.dat; fi
 if [[ -n ${NC_BANKS:-} ]]; then
     mcopy -i "$out/fat.bin" "$NC_BANKS" ::DSYSTEM/XMENU.BAK
-    python3 -c 'import struct,sys;sys.stdout.buffer.write(struct.pack("<4I",0xfeefab01,0x400000,0xfeefab02,0x440000))' > "$out/SAVETYPE.SDB"
+    "$out/builder" bank-records "$out/SAVETYPE.SDB"
     mcopy -i "$out/fat.bin" "$out/SAVETYPE.SDB" ::DSYSTEM/SAVETYPE.SDB
 fi
 for f; do mcopy -i "$out/fat.bin" "$f" ::Games/; done

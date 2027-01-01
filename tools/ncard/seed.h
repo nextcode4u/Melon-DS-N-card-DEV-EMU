@@ -1,6 +1,31 @@
 // Seed a fresh synthetic FAT12, FAT16 or FAT32 volume without external filesystem tools.
 #include <ctype.h>
 #include "volume-limit.h"
+// Slots are 256 KiB regions in the reserved 4-6 MiB window.
+// Generate the database and the physical page layout from the same pair.
+static bool bank_slots(unsigned slots[2])
+{
+    const char *pair = getenv("NC_BANK_PAIR");
+    if (!pair) pair = "0,1";
+    if (strlen(pair)!=3 || pair[1]!=',' || pair[0]<'0' || pair[0]>'7' ||
+        pair[2]<'0' || pair[2]>'7' || pair[0]==pair[2]) {
+        fputs("NC_BANK_PAIR needs two distinct slot numbers from 0 to 7, e.g. 3,5.\n",stderr);
+        return false;
+    }
+    slots[0]=pair[0]-'0';
+    slots[1]=pair[2]-'0';
+    return true;
+}
+
+static void bank_records(unsigned char *db, const unsigned slots[2])
+{
+    for (unsigned i=0;i<2;i++) {
+        db[8*i]=i+1;
+        db[8*i+1]=0xab; db[8*i+2]=0xef; db[8*i+3]=0xfe;
+        db[8*i+6]=0x40+4*slots[i];
+    }
+}
+
 static unsigned word16(const unsigned char *p) { return p[0] + 256 * p[1]; }
 static void entry(unsigned char *e, const char *name, unsigned attributes, unsigned start, unsigned size)
 {
@@ -13,7 +38,7 @@ static void entry(unsigned char *e, const char *name, unsigned attributes, unsig
     for (unsigned i = 0; i < 4; i++)
         e[28 + i] = size >> (8 * i);
 }
-static bool seed(FILE *out, unsigned count, int files, char **paths)
+static bool seed(FILE *out, unsigned count, int files, char **paths, const unsigned slots[2])
 {
     unsigned char boot[512], dir[16384] = {0}, buf[65536];
     const char *stock = getenv("NC_BANKS");
@@ -55,7 +80,8 @@ static bool seed(FILE *out, unsigned count, int files, char **paths)
     if (stock)
     {
         entry(sys + 96, "SAVETYPESDB", 32, next, 16);
-        unsigned char db[512] = {1, 0xab, 0xef, 0xfe, 0, 0, 0x40, 0, 2, 0xab, 0xef, 0xfe, 0, 0, 0x44, 0};
+        unsigned char db[512] = {0};
+        bank_records(db,slots);
         links[next++] = eof;
         if (!write_sectors(out, sysLba + sectors, 1, db))
             goto fail;

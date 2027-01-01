@@ -16,6 +16,16 @@ static bool write_sectors(void *ctx, uint32_t pos, uint32_t count, const uint8_t
 int main(int argc, char **argv)
 {
     if(argc==5 && !strcmp(argv[1],"geometry")) return geometry(argv[2],argv[3],argv[4]);
+    unsigned slots[2];
+    if (!bank_slots(slots)) return 2;
+    if (argc==3 && !strcmp(argv[1],"bank-records")) {
+        unsigned char db[16]={0};
+        bank_records(db,slots);
+        FILE *f=new_output(argv[2]);
+        if (!f) return 2;
+        bool ok=fwrite(db,1,sizeof db,f)==sizeof db;
+        return fclose(f) || !ok ? 2 : 0;
+    }
     if(argc<6) {fputs("Missing virtual cart arguments. See WINDOWS.md.\n",stderr);return 2;}
     unsigned mib = atoi(argv[1]), pages = atoi(argv[2]), cluster = atoi(argv[3]);
     assert((mib == 128 || mib == 256 || mib == 512 || mib == 1024 || mib == 2048) &&
@@ -40,7 +50,7 @@ int main(int argc, char **argv)
         uint32_t start;
         assert(cluster != 64 ? udisk_format_aligned(cluster*2, &io, count, work, &start)
                              : udisk_format_volume(&io, count, work));
-        if (argc > 6 && !seed(out, count, argc - 6, argv + 6))
+        if (argc > 6 && !seed(out, count, argc - 6, argv + 6, slots))
         {
             fclose(out);
             return output_error(argv[5]);
@@ -162,7 +172,8 @@ int main(int argc, char **argv)
                 return 2;
             }
         }
-        else if (getenv("NC_BANKS") && block * erase >= 0x400000 && block * erase < 0x480000)
+        else if (getenv("NC_BANKS") && ((block*erase)/0x40000 == 16+slots[0] ||
+                                       (block*erase)/0x40000 == 16+slots[1]))
         {
             for (unsigned j = 0; j < pages; j++)
                 build_record(raw + j * RECORD, NULL, 0, 0);

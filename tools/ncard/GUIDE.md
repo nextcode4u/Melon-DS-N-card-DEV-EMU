@@ -67,6 +67,11 @@ erase block and 32 or 64 KiB clusters, subject to formatter limits. For
 banked tests also set NC_BANKS to your own stock XMenu file at creation and
 pass matching .4MB and .SAV files as additional arguments. This seeds
 DSYSTEM/XMENU.BAK and two synthetic bank records at 00400000 and 00440000.
+To replay separated banks, set `NC_BANK_PAIR=3,5` alongside `NC_BANKS`
+before creating the virtual cart. The two distinct zero-based slots run
+from 0 to 7. The same pair determines both SAVETYPE.SDB addresses and
+the pages initialized with ECC. A supplied NC_BANK_WINDOW replaces those
+pages, so use the slot numbers from its original registration.
 The format sources under format/ come from the XuluMenu / nrioTool
 formatter and NAND ECC implementation (GPLv3). The generated volume has
 a linear block table by default and no genuine boot firmware. Set NC_REMAP=1 to relocate slot 15 to the last physical slot and reduce the usable zone count.
