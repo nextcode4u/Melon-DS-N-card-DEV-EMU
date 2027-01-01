@@ -21,7 +21,8 @@
 #include <stdlib.h>
 #include <inttypes.h>
 #include <iostream>
-#include <fstream>
+#include <sstream>
+#include <QSaveFile>
 #include <filesystem>
 #include <regex>
 #include "toml/toml.hpp"
@@ -812,10 +813,25 @@ void Save()
     if (!Platform::CheckFileWritable(cfgpath))
         return;
 
-    std::ofstream file;
-    file.open(std::filesystem::u8path(cfgpath), std::ofstream::out | std::ofstream::trunc);
-    file << RootTable;
-    file.close();
+    // A transient incomplete TOML value can appear during startup.
+    // Serialize first and publish only after a complete write.
+    try
+    {
+        std::ostringstream stream;
+        stream << RootTable;
+        if (!stream) return;
+        const auto data = stream.str();
+        QSaveFile file(QString::fromStdString(cfgpath));
+        if (!file.open(QIODevice::WriteOnly) ||
+            file.write(data.data(), qint64(data.size())) != qint64(data.size()) ||
+            !file.commit())
+            std::fprintf(stderr, "melonDS: could not save settings: %s\n",
+                         file.errorString().toUtf8().constData());
+    }
+    catch (const toml::serialization_error& err)
+    {
+        std::fprintf(stderr, "melonDS: settings unchanged: %s\n", err.what());
+    }
 }
 
 
