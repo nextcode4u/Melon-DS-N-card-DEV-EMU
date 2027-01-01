@@ -31,3 +31,20 @@ cmp -n $((8388608-131072)) "$tmp/input.sav" "$tmp/out.sav"
 test "$(wc -c < "$tmp/source/changes.ncs")" = 16
 test ! -e "$tmp/wrong.ncs" && test ! -e "$tmp/duplicate.ncs" || exit 1
 echo 'PASS offline NAND transfer, protected tail exclusion, size checks and overwrite refusal'
+
+# Refuse an existing staging file even if the requested output is absent.
+printf 'keep' > "$tmp/incomplete.ncs.part"
+refuse "$tmp/save" import "$tmp/source" UXBP "$tmp/input.sav" "$tmp/incomplete.ncs"
+test ! -e "$tmp/incomplete.ncs"
+test "$(cat "$tmp/incomplete.ncs.part")" = keep
+# Simulate storage exhaustion after creation but before full verification.
+(
+    trap '' XFSZ
+    ulimit -f 128
+    refuse "$tmp/save" import "$tmp/source" UXBP "$tmp/input.sav" "$tmp/short.ncs"
+    refuse "$tmp/save" export "$tmp/target" UXBP "$tmp/short.sav"
+)
+for name in short.ncs short.sav; do
+    test ! -e "$tmp/$name" && test ! -e "$tmp/$name.part" || exit 1
+done
+echo 'PASS interrupted NAND transfer, stale staging preservation and no partial publication'

@@ -19,6 +19,11 @@ Each code has one save per virtual cart. Revisions of a code share data. Use sep
 
 ## Offline transfer
 
+Imports and exports use a sibling `.part` file. The tool reopens and
+checks the contents before publishing the requested filename. If an
+interrupted transfer left a partial file, keep the original and retry
+with a new output name. Never use a partial journal for gameplay.
+
 Exit the emulator before using RetailSave. Export to a new file.
 
     RetailSave.exe export cart UXBP stage.sav
