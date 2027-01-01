@@ -17,6 +17,10 @@ The virtual controller selects a profile from the mapped title code, unit, capac
 
 Each code has one save per virtual cart. Revisions of a code share data. Use separate carts for independent saves. NAND pages live in changes.ncs under keys 0x40000000 | (slot << 16) | page. The final 128 KiB are generated identity space. A standard .SAV or .4MB marker on the virtual FAT volume cannot replace these records.
 
+Imported saves omit fully erased pages from the journal after page zero.
+A blank image still counts as an existing save. Export always produces
+the full image size, including the generated identity area.
+
 ## Offline transfer
 
 Imports and exports use a sibling `.part` file. The tool reopens and

@@ -90,6 +90,11 @@ bool NCard::ImportRetail(const char* code,const Byte* src,unsigned length)
     Page page;
     page.fill(255);
     for(unsigned offset=0;offset<length-Window;offset+=Main) {
+        // Fresh saves read as erased NAND. Keep page zero even for an
+        // entirely blank import so it remains exportable and cannot be
+        // overwritten by a second import into this journal.
+        if (offset && std::all_of(src+offset,src+offset+Main,
+                                  [](Byte b){return b==0xff;})) continue;
         std::memcpy(page.data(),src+offset,Main);
         if(!Append(retailKey(slot,offset/Main),page.data(),Record))return false;
     }
