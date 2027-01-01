@@ -14,10 +14,10 @@ int main(int argc,char **argv) {
     bool storage=mode.find("service-drive")==0;
     bool small=mode.find("-64")!=std::string::npos;
     unsigned block=small?64:128;
-    bool snapshot=mode=="service-snapshot";
+    bool snapshot=mode=="service-snapshot" || mode=="service-snapshot-new";
     std::string path=storage?"eevicart:"+std::string(argv[1]):(snapshot?"eevisave:":"eeviwrite:")+std::string(argv[1]);
     Bus b{NCard::Open(path.c_str(),0)};
-    if (mode=="service-unstable" || mode=="service-firmware") return b.dev?1:0;
+    if (mode=="service-pattern" || mode=="service-unstable" || mode=="service-firmware") return b.dev?1:0;
     if (storage) {
         assert(b.dev && melonDS::NDSCart::NCardDrive::enable(*b.dev));
         assert(!std::filesystem::exists("EeviBackup-1/sram.bin"));

@@ -28,6 +28,7 @@ def run(program, case):
     setup = 0x10430000 if small else 0x10830000
     if service:
         mode = case
+    if case=="service-patch": case="service-ok"
     if (drive and case!="service-drive-protected") or case=="service-save-64":
         case="service-ok"
     scratch = case.startswith("scratch")
@@ -72,16 +73,23 @@ def run(program, case):
             assert read(1) == b"\xaa"
             header = read(6)
             op, seq, size = struct.unpack("<BBI", header)
-            assert seq == 0 and (size <= 15 or ((scratch or service) and op == 21 and size == 527) or (service and op == 0x41 and size == 139))
+            assert seq == 0 and (size <= 15 or (service and op==1 and size==20) or ((scratch or service) and op == 21 and size == 527) or (service and op == 0x41 and size == 139))
             args = read(size)
             assert read(4) == u32(zlib.crc32(header+args))
             if op == 0:
                 info = bytearray(77)
                 info[51] = int(case != "empty")
-                info[53] = 8 if case=="service-firmware" else 7
+                info[53] = 8 if mode in ("service-firmware","service-snapshot-new") else 7
+                info[54] = int(mode=="service-patch")
                 info[61:66] = b"ECR01"
                 reply(0, info, case == "crc")
                 injected = case in ("empty", "crc")
+                continue
+            if op == 1:
+                assert service and args == bytes(16)+u32(8192) and not (writes or programmed or erased)
+                pattern = bytearray((i//3)&255 for i in range(8192))
+                if case=="service-pattern": pattern[-1]^=1
+                reply(op,pattern)
                 continue
             if op == 9:
                 assert args == b"\0" and not injected
@@ -267,7 +275,7 @@ if len(sys.argv)>2:
         print("EeviCart PASS", scenario)
 
 if len(sys.argv)>3:
-    for scenario in ("service-unstable","service-protected","service-snapshot","service-bad-save",
+    for scenario in ("service-patch","service-pattern","service-snapshot-new","service-unstable","service-protected","service-snapshot","service-bad-save",
                      "service-removed","service-stale","service-firmware","service-bad-page",
                      "service-bad-erase","service-ok","service-save-64",
                      "service-drive-64","service-drive-sunny","service-drive-protected"):

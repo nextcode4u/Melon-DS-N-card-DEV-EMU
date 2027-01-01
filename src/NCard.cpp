@@ -92,6 +92,21 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
         if (dev->pages != EeviReader::pageCount(id)) return {};
     }
     dev->chip = id;
+    if (const char *profile=std::getenv("MELONDS_NCARD_MODEL");
+        profile && *profile && std::strcmp(profile,"auto")) {
+        if (dev->reader) {
+            std::fprintf(stderr,"NCard: model overrides require virtual media.\n");
+            return {};
+        }
+        if (!std::strcmp(profile,"generic")) dev->model=Model::Generic;
+        else if (!std::strcmp(profile,"linker")) dev->model=Model::Linker;
+        else if (!std::strcmp(profile,"sunny")) dev->model=Model::Sunny;
+        else {
+            std::fprintf(stderr,"NCard: expected auto, generic, linker or sunny.\n");
+            return {};
+        }
+        std::fprintf(stderr,"NCard: virtual model %s, NAND ID %08x\n",profile,id);
+    }
     auto parameter = [](const char *key, uint32_t& value, uint32_t maximum) {
         const char *arg = std::getenv(key);
         if (!arg || !*arg) return true;
@@ -104,7 +119,7 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
     if (!parameter("MELONDS_NCARD_WEAR_LIMIT", dev->wearLimit, UINT32_MAX) ||
         !parameter("MELONDS_NCARD_CUT_PERCENT", dev->cutPercent, 99)) return {};
     if (!dev->ConfigureTiming()) return {};
-    dev->block = id & 0x20000000 ? 128 : 64;
+    dev->block = nrio_nand_pages(id);
     if (!parameter("MELONDS_NCARD_BAD_BLOCK", dev->badBlock, dev->pages / dev->block - 1) ||
         !parameter("MELONDS_NCARD_WEAK_PAGE", dev->weakPage, dev->pages - 1)) return {};
     dev->trace = std::getenv("MELONDS_NCARD_TRACE") != nullptr;
@@ -573,7 +588,7 @@ bool NCard::MapRead(uint32_t a, Byte *out, unsigned n)
 {
     // The DS-Linker uses a linear table lookup even beyond the normal
     // 16384 entries. This is a cartridge read, not a valid launch map.
-    const bool linear = chip == 0x2555d5ec;
+    const bool linear = linkerModel();
     const uint64_t limit = linear ? 0x100000000ULL : 0x10000000ULL;
     if (!map || uint64_t(a)+n > limit)
         return false;
@@ -640,7 +655,7 @@ bool NCard::ConfigureTiming()
     {
         // NCardSuite 10 on DSi, 128 reads per speed, 512 programs and
         // 10 erases. Entries are P10, median and P90 in system ticks.
-        if (chip == 0x2555d5ec)
+        if (linkerModel())
         {
             latency[0] = {578, 994, 1514};
             latency[1] = {6090, 14202, 40098};
@@ -648,7 +663,7 @@ bool NCard::ConfigureTiming()
             latency[3] = {517, 1101, 1539};
             return true;
         }
-        else if (chip == 0x2514d3ec)
+        else if (sunnyModel())
         {
             // NAND estimates, not cart measurements.
             latency[0] = {2011, 2011, 2011};
@@ -811,8 +826,8 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
         case 8:
             pending = addr & 0xffffff;
             // MapProbe9 on 2555D5EC returned the same low data at these
-            // shifted selections. Do not extrapolate to other blocks or IDs.
-            if (chip==0x2555d5ec && pending>=0x300000)
+            // shifted selections. Limit aliases to these offsets on the Linker model.
+            if (linkerModel() && pending>=0x300000)
             {
                 switch (pending-0x300000)
                 {

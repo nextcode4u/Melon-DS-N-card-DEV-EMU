@@ -75,6 +75,11 @@ private:
     std::array<Timing,4> latency{};
     std::array<uint64_t,4> sequence{};
     std::array<uint64_t,3> counts{};
+    // Virtual controller model is independent of the NAND identity.
+    enum class Model : uint8_t { Auto, Generic, Linker, Sunny };
+    Model model=Model::Auto;
+    bool linkerModel() const {return model==Model::Linker || (model==Model::Auto && chip==0x2555d5ec);}
+    bool sunnyModel() const {return model==Model::Sunny || (model==Model::Auto && chip==0x2514d3ec);}
     bool ConfigureTiming();
     Mode mode=Mode::Idle;
     // Base pages only in normal builds. The optional service build converts

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // NRIOB01 fields written by nrioTool's sd-recovery.c. No anchor data or
 // filesystem contents are inferred from this manifest.
+#include "../../src/NCardGeometry.h"
 static uint32_t get_le32(const unsigned char *p)
 {
     return p[0] | p[1] << 8 | p[2] << 16 | (uint32_t)p[3] << 24;
@@ -45,31 +46,8 @@ static int geometry(const char *manifest, const char *main_path, const char *spa
         return 2;
     }
     uint32_t id = get_le32(header + 8), pages = get_le32(header + 12);
-    unsigned mib;
-    switch ((id >> 8) & 255)
-    {
-    case 0x71:
-    case 0xca:
-    case 0xda:
-        mib = 256;
-        break;
-    case 0xcc:
-    case 0xdc:
-        mib = 512;
-        break;
-    case 0xc3:
-    case 0xd3:
-        mib = 1024;
-        break;
-    case 0xc5:
-    case 0xd5:
-        mib = 2048;
-        break;
-    default:
-        fputs("Unsupported NAND capacity for the FAT16 starter.\n", stderr);
-        return 2;
-    }
-    if (pages != ((id & 0x20000000) ? 128u : 64u) || !memchr("\xec\xad\x2c\x98", id & 255, 4))
+    unsigned mib = nrio_nand_sectors(id) / 2048;
+    if (!mib || pages != nrio_nand_pages(id))
     {
         fputs("NAND ID and page geometry do not match.\n", stderr);
         return 2;

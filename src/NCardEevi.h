@@ -2,6 +2,7 @@
 // EeviCart USB CDC transport. Normal builds support only fixed read sequences.
 // https://github.com/Eevitronics/eevicart-serial-api/blob/main/PROTOCOL.md
 #pragma once
+#include "NCardGeometry.h"
 #include <array>
 #include <chrono>
 #include <cstdint>
@@ -50,7 +51,7 @@ class EeviReader {
     bool failed=false, attached=false;
     uint32_t setup=0;
 #ifdef NCARD_EEVI_SERVICE
-    bool serviceBoard=false;
+    bool serviceBoard=false, writeProtocol=false;
     friend struct EeviBattery;
 #endif
 #ifdef _WIN32
@@ -100,7 +101,9 @@ class EeviReader {
 #if defined(NCARD_EEVI_SCRATCH) || defined(NCARD_EEVI_SERVICE)
         constexpr unsigned maxPayload=527;
 #ifdef NCARD_EEVI_SERVICE
-        if (op==0x31 || op==0x41) {
+        if (op==1) {
+            if (failed || !src || n!=20 || want!=8192 || word(src+16)!=want) return false;
+        } else if (op==0x31 || op==0x41) {
             if (failed || !src || (op==0x31 ? n!=10 || want!=word(src+4) || want>8192 :
                 !writable || n!=139 || word(src+4)!=128 || src[8]!=3 || src[9]!=128 || src[10]!=0)) return false;
         } else
@@ -190,17 +193,9 @@ class EeviReader {
     }
 public:
     static unsigned pageCount(uint32_t id) {
-        if (!std::memchr("\xec\xad\x2c\x98",id&255,4)) return 0;
-        switch ((id>>8)&255) {
-        case 0x74: case 0x79: case 0xc1: case 0xf1: return 65536;
-        case 0x71: case 0xca: case 0xda: return 131072;
-        case 0xcc: case 0xdc: return 262144;
-        case 0xc3: case 0xd3: return 524288;
-        case 0xc5: case 0xd5: return 1048576;
-        default: return 0;
-        }
+        return nrio_nand_sectors(id)/4;
     }
-    unsigned erasePages() const { return (id&0x20000000) ? 128 : 64; }
+    unsigned erasePages() const { return nrio_nand_pages(id); }
     // The verified DSGB header contains the ASIC setup command. Old
     // headers without it use the equivalent command for their geometry.
     uint32_t setupWord() const {
@@ -252,7 +247,10 @@ public:
         U8 info[77];
         if (!request(0,nullptr,0,info,77)) return false;
 #ifdef NCARD_EEVI_SERVICE
-        serviceBoard=!std::memcmp(info+61,"ECR01",5) && !info[52] && info[53]==7 && !info[54];
+        serviceBoard=!std::memcmp(info+61,"ECR01",6);
+        // Identification has no capability bits. A matching wire test can
+        // qualify reads but cannot demonstrate a new write protocol.
+        writeProtocol=serviceBoard && !info[52] && info[53]==7;
 #endif
         std::fprintf(stderr,"EeviCart: %.16s firmware %u.%u.%u, cart %s\n",info+61,
                      info[52],info[53],info[54],info[51]?"inserted":"absent");

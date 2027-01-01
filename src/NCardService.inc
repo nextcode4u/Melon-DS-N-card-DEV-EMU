@@ -53,9 +53,23 @@ bool newBackup() {
 }
 // Explorer uses the already probed NAND interface. It never switches save
 // banks, assumes a save size or enables firmware and SPI writes.
-bool beginStorage() {
+bool checkTransport(bool write) {
     if (!serviceBoard || !attached || failed || !pages)
-        return fail("Storage writes require an initialized ECR01 reader on firmware 0.7.0.");
+        return fail("An initialized ECR01 reader is required.");
+    if (write && !writeProtocol)
+        return fail("Writes require ECR01 firmware 0.7.x. Use snapshot mode for reads.");
+    // The documented test pattern exercises the maximum SPI reply size
+    // without sending a command to the cartridge.
+    U8 query[20]={};
+    std::array<U8,8192> data;
+    put(query+16,data.size());
+    if (!request(1,query,sizeof query,data.data(),data.size())) return false;
+    for (unsigned i=0;i<data.size();++i)
+        if (data[i]!=U8(i/3)) return fail("EeviCart transport test failed. No writes.");
+    return true;
+}
+bool beginStorage() {
+    if (!checkTransport(true)) return false;
     if (!newBackup()) return false;
     storageOnly=true;
     writable=true;
@@ -63,8 +77,7 @@ bool beginStorage() {
     return true;
 }
 bool beginService(SaveImage& data,bool write) {
-    if (!serviceBoard || !attached || failed || !pages)
-        return fail("Service mode requires an initialized ECR01 reader on firmware 0.7.0.");
+    if (!checkTransport(write)) return false;
     if (!bus({0x66},reply) || !bus({0xc1,13,0x21},reply) ||
         !bus({0xc1,15,0xb0},reply) || !bus({0xc1,16,U8(setupWord()>>16)},reply) ||
         !selectSave(false)) return fail("Cartridge initialization failed.");

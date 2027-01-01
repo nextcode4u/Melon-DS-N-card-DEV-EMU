@@ -29,7 +29,7 @@ std::vector<NCard::Byte> NCard::Snapshot()
     word(unsigned(mode));
     word(unsigned(setup));
     word(unsigned(operation));
-    word(handoff | (window << 1) | (failed << 2) | (selected << 3) | (wel << 4));
+    word(handoff | (window << 1) | (failed << 2) | (selected << 3) | (wel << 4) | (unsigned(model) << 5));
     word(destination);
     word(row);
     word(col);
@@ -182,6 +182,7 @@ std::unique_ptr<NCard> NCard::Restore(const std::vector<Byte> &bytes)
     d->badBlock = badBlock;
     d->weakPage = weakPage;
     d->chip = chip;
+    d->model = model;
     d->pages = pages;
     d->block = block;
     d->baseSum = baseSum;
@@ -190,7 +191,7 @@ std::unique_ptr<NCard> NCard::Restore(const std::vector<Byte> &bytes)
     d->trace = trace;
     unsigned m = word(), s = word(), op = word(), flags = word();
     if (m > unsigned(Mode::Status) || s > unsigned(Setup::Board) || op > unsigned(Pending::Erase) ||
-        flags > 31)
+        (flags >> 5) != unsigned(model))
         return {};
     d->mode = Mode(m);
     d->setup = Setup(s);

@@ -4,6 +4,12 @@
 
 The tested combination is an ECR01 reader on firmware 0.7.0 and a 2 GiB DS-Linker using NAND ID 2555D5EC and board word 10830000. This is a hardware test result. Service access uses the detected NAND geometry and checks the SRAM interface independently of cartridge branding. Other cartridges can share these IDs. Check which cartridge is actually in the reader.
 
+A service session checks an 8 KiB reader test pattern before accessing
+physical saves or enabling writes. ECR01 patch versions in the 0.7 series
+can use the write path. Newer protocol families can try a read-only
+snapshot after identification, NAND checks and the transfer test. The
+transport test alone cannot establish write compatibility.
+
 The Explorer mount runs in a separate NAND-only mode. It does not switch save banks or access physical SRAM, firmware or launch maps for writing. See [Mount a drive](GUI.md#mount-a-drive-in-windows-explorer).
 
 ## Read the save first

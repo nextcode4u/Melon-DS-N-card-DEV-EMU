@@ -97,7 +97,7 @@ static void writes(const char* path, unsigned id, bool calibrated)
     }
     assert(bus.dev->Programs==101 && bus.dev->Erases==101 && !bus.dev->EarlyCommands);
 }
-static void mapProbe(const char *path, unsigned id)
+static void mapProbe(const char *path, unsigned id, bool linear)
 {
     Bus bus{NCard::Open(path,id)};
     assert(bus.dev);
@@ -135,7 +135,7 @@ static void mapProbe(const char *path, unsigned id)
     };
     read(0x300000,0x41);
     for(unsigned delta:{4,32,256,2048,4096,8192,16384})
-        read(0x300000+delta,delta==16384 && id!=0x2555d5ec?0x42:0x41);
+        read(0x300000+delta,delta==16384 && !linear?0x42:0x41);
     for(unsigned i=0;i<32;i++) {
         for(unsigned j=0;j<2;j++) {
             read(0x320000,0x53+j,0xfff8000+j*0x4000);
@@ -145,7 +145,7 @@ static void mapProbe(const char *path, unsigned id)
         read(0x300000,0x41);
     }
     assert(bus.dev->Unknown==0);
-    if (id==0x2555d5ec) {
+    if (linear) {
         // The same table entry at 300008 is reached from three bases.
         read(0x2f0000,0x41,0x10008000);
         read(0x2e0000,0x41,0x20008000);
@@ -171,8 +171,19 @@ static void mapProbe(const char *path, unsigned id)
 int main(int argc, char** argv)
 {
     assert(argc == 3);
-    mapProbe(argv[1],0x2555d5ec);
-    mapProbe(argv[1],0xa555d5ec);
+    unsetenv("MELONDS_NCARD_MODEL");
+    mapProbe(argv[1],0x2555d5ec,true);
+    mapProbe(argv[1],0xa555d5ec,false);
+    setenv("MELONDS_NCARD_MODEL","linker",1);
+    mapProbe(argv[1],0xa555d5ec,true);
+    setenv("MELONDS_NCARD_MODEL","generic",1);
+    mapProbe(argv[1],0x2555d5ec,false);
+    setenv("MELONDS_NCARD_MODEL","sunny",1);
+    check(argv[1],0x2555d5ec,2011);
+    setenv("MELONDS_NCARD_MODEL","invalid",1);
+    assert(!NCard::Open(argv[1],0x2555d5ec));
+    unsetenv("MELONDS_NCARD_MODEL");
+    puts("PASS explicit controller profiles independent of NAND identity");
     spread(argv[1]);
     // Query all 101 positions on each clock, then check the quantiles.
     Bus measured{NCard::Open(argv[1],0x2555d5ec)};
