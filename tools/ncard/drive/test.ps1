@@ -52,6 +52,11 @@ function Test-DriveMode([string]$kind) {
         [IO.File]::Copy("$workspace\xmenu.dat","$dir\Test data.bin")
         [IO.File]::Move("$dir\Test data.bin","$dir\Long file.bin")
         if((Get-FileHash "$dir\Long file.bin").Hash -ne (Get-FileHash 'xmenu.dat').Hash){throw 'copy mismatch'}
+        # Cross the checkpoint while appending, then verify after a cold remount.
+        $data=New-Object byte[] (9MB+37)
+        [Random]::new(123).NextBytes($data)
+        [IO.File]::WriteAllBytes("$workspace\reference.bin",$data)
+        [IO.File]::Copy("$workspace\reference.bin","$dir\checkpoint.bin")
         [IO.File]::WriteAllText("$dir\ephemeral.txt",'Testing short files')
         [IO.File]::Delete("$dir\ephemeral.txt")
         [IO.File]::WriteAllText("$dir\check.txt",'Persisted')
@@ -77,6 +82,7 @@ function Test-DriveMode([string]$kind) {
         Write-Host 'PASS open file retained, Unicode, seek, resize, overwrite, directory removal'
       } elseif($kind -eq 'ro' -or $kind -eq 'conflict'){
         if($kind -eq 'ro' -and [IO.File]::ReadAllText("$dir\check.txt") -ne 'Persisted'){throw 'reopen failure'}
+        if($kind -eq 'ro' -and (Get-FileHash "$dir\checkpoint.bin").Hash -ne (Get-FileHash "$workspace\reference.bin").Hash){throw 'checkpoint mismatch'}
         $denied=$false
         try{[IO.File]::WriteAllText("$dir\blocked.txt",'blocked')}catch{$denied=$true}
         if(!$denied){throw 'ro failed'}

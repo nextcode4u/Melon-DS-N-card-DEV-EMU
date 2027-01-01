@@ -132,6 +132,24 @@ int space(const char*,struct fuse_statvfs *s)
     return 0;
 }
 
+// FatFs may publish FAT sectors before close. Record the first allocation
+// and checkpoint long copies so a lost reader leaves a reachable prefix.
+// This cannot make updates to the FAT and directory atomic.
+int writeData(FF_FIL *f,const void *src,UINT n,UINT *actual)
+{
+    constexpr FSIZE_t interval=8u*1024*1024;
+    const auto before=f_size(f);
+    if (int err=status(f_write(f,src,n,actual))) return err;
+    const auto after=f_size(f);
+    if ((!before && after) || before/interval!=after/interval) {
+        if (f_sync(f)!=FR_OK) {
+            fault=true;
+            return -EIO;
+        }
+    }
+    return 0;
+}
+
 // FatFs has no sparse files. Never expose bytes left in previously freed clusters.
 int position(FF_FIL *f,FSIZE_t off)
 {
@@ -140,7 +158,7 @@ int position(FF_FIL *f,FSIZE_t off)
     static const char zeros[65536]={};
     while (f_tell(f)<off) {
         UINT n=std::min<FSIZE_t>(sizeof zeros,off-f_tell(f)),wrote=0;
-        if (int err=status(f_write(f,zeros,n,&wrote))) return err;
+        if (int err=writeData(f,zeros,n,&wrote)) return err;
         if (wrote!=n) return -ENOSPC;
     }
     return 0;
@@ -162,7 +180,7 @@ int transfer(const char *path,char *dst,const char *src,size_t n,fuse_off_t off)
     else if (!(err=position(&stream,off))) {
         if (dst) err=status(f_read(&stream,dst,n,&actual));
         else if (src) {
-            err=status(f_write(&stream,src,n,&actual));
+            err=writeData(&stream,src,n,&actual);
             if (!err && actual<n) err=-ENOSPC;
         } else err=status(f_truncate(&stream));
     }
