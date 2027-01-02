@@ -18,6 +18,9 @@
 
 #include <stdio.h>
 #include "NDS.h"
+#include "DSi.h"
+#include "FreeBIOS.h"
+#include "NCardTwlHash.h"
 #include "ARMInterpreter.h"
 #include "ARMInterpreter_ALU.h"
 #include "ARMInterpreter_Branch.h"
@@ -296,8 +299,35 @@ static bool NCardSoftReset(ARM* cpu)
     return true;
 }
 
+// The replacement TWL BIOS has empty entries for the streaming hash
+// services. Leave external BIOSes and DS compatibility mode untouched.
+static bool NCardTwlService(ARM* cpu, u32 svc)
+{
+    if (svc < 0x24 || svc > 0x26 || cpu->Num || cpu->NDS.ConsoleType != 1 ||
+        !cpu->NDS.NDSCartSlot.HasNCard()) return false;
+    auto& dsi = static_cast<DSi&>(cpu->NDS);
+    static const auto replacement = FreeBIOSGetTwlArm9();
+    if ((dsi.SCFG_BIOS & 2) || dsi.ARM9iBIOS != replacement) return false;
+    // The guest stack may be in DTCM. Use the CPU data path for all
+    // operands, including contexts copied onto that stack.
+    struct Memory {
+        ARMv5& arm;
+        bool accessible(u32 addr, u32 size, unsigned access) {
+            for (u32 page = addr >> 12; page <= ((addr + size - 1) >> 12); ++page)
+                if ((arm.PU_Map[page] & access) != access) return false;
+            return true;
+        }
+        u32 ARM9Read32(u32 a) { u32 v = 0; arm.DataRead32(a, &v); return v; }
+        u8 ARM9Read8(u32 a) { u32 v = 0; arm.DataRead8(a, &v); return u8(v); }
+        void ARM9Write32(u32 a, u32 v) { arm.DataWrite32(a, v); }
+        void ARM9Write8(u32 a, u8 v) { arm.DataWrite8(a, v); }
+    } memory{dsi.ARM9};
+    return NCardTwl::Hash(memory, svc, cpu->R);
+}
+
 void A_SVC(ARM* cpu)
 {
+    if (NCardTwlService(cpu, (cpu->CurInstr >> 16) & 0xff)) return;
     if (!(cpu->CurInstr & 0xff0000) && NCardSoftReset(cpu)) return;
     u32 oldcpsr = cpu->CPSR;
     cpu->CPSR &= ~0xBF;
@@ -311,6 +341,7 @@ void A_SVC(ARM* cpu)
 
 void T_SVC(ARM* cpu)
 {
+    if (NCardTwlService(cpu, cpu->CurInstr & 0xff)) return;
     if (!(cpu->CurInstr & 0xff) && NCardSoftReset(cpu)) return;
     u32 oldcpsr = cpu->CPSR;
     cpu->CPSR &= ~0xBF;

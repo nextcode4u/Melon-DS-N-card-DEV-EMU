@@ -89,6 +89,8 @@ private:
     std::unordered_map<uint32_t,Page> overlay;
     std::unordered_map<uint32_t,uint32_t> erased;
     // Optional fault fixture, in zero-based physical units. Never modifies the base.
+    uint32_t faultRow=UINT32_MAX, faultBit=0, faultPeriod=1, faultCount=0;
+    bool faultActive=false;
     uint32_t badBlock=UINT32_MAX, weakPage=UINT32_MAX;
     uint32_t wearLimit=0, cutPercent=0, baseSum=0;
     bool identified=false;

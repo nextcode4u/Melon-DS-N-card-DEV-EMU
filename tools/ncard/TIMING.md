@@ -183,3 +183,17 @@ The tool checks the boot sector, requires an unchanged secondary table
 matching the originally identical copies, and runs fsck.fat -n on a trial
 copy before publishing it. The source images, live overlay and physical
 cart are never edited. The output directory must allow hard links.
+
+## Transient raw reads
+
+Set `MELONDS_NCARD_READ_FAULT=3024:8656:2` on a disposable virtual cart
+to flip bit 0 of byte 1082 on every second raw read of page 3024. The
+three fields are decimal page number, zero-based bit in the 2048-byte
+data area (least significant bit first) and positive period. A page read
+counts once even across multiple data transfers. Reset restarts the
+counter. This works alongside `MELONDS_NCARD_TIMING`.
+
+The fault leaves spare bytes, direct reads, mapped reads and the backing
+image intact. Guest repairs can still change the session journal. Use a
+fresh journal for each comparison. Physical reader sessions reject this
+setting. The period is a test parameter, not a measured error rate.

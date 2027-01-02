@@ -24,3 +24,6 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -DNCARD_EEVI_SERVICE eevi-service-test.
 python3 eevi-test.py "$tmp/eevi-test" "$tmp/eevi-scratch" "$tmp/eevi-service"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror -DNCARD_EEVI_SERVICE -I../../src eevi-battery-test.cpp -o "$tmp/battery"
 (cd "$tmp"; ./battery)
+cc -O2 -c ../../src/sha1/sha1.c -o "$tmp/sha1.o"
+g++ -std=c++17 -O2 -Wall -Wextra -Werror twl-hash.cpp "$tmp/sha1.o" -o "$tmp/twl-hash"
+"$tmp/twl-hash"

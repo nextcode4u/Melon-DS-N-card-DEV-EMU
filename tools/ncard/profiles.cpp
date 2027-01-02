@@ -25,6 +25,53 @@ static void check(const char* path, unsigned id, unsigned ticks)
         assert(bus.buf[0] == 128);
     }
 }
+static void readFault(const char *path)
+{
+    for (auto bad : {"1:1", "1:1:0", "1:1:2:", "1048576:0:1", "0:16384:1", "-1:3:1"}) {
+        setenv("MELONDS_NCARD_READ_FAULT",bad,1);
+        assert(!NCard::Open(path,0x2555d5ec));
+    }
+    setenv("MELONDS_NCARD_READ_FAULT","3024:8656:2",1);
+    Bus bus{NCard::Open(path,0x2555d5ec)};
+    assert(bus.dev);
+    for (int run=0;run<2;++run) {
+        bus.dev->Reset();
+        unsigned index=0;
+        for (unsigned page : {3024,3025,3024,3024}) {
+            bus.raw(0);
+            bus.select(page,1076);
+            bus.raw(0x30);
+            bus.data(4);
+            assert(!bus.buf[2]);
+            bus.data(4);
+            assert(bus.buf[2] == (index++ == 2));
+            Byte clean=255;
+            assert(bus.dev->Read(page*2048+1082,&clean,1) && clean==0);
+        }
+    }
+    // Sampling too early must neither consume the fault nor advance the column.
+    setenv("MELONDS_NCARD_TIMING","600/900,0,0",1);
+    setenv("MELONDS_NCARD_READ_FAULT","3024:8656:1",1);
+    Bus timed{NCard::Open(path,0x2555d5ec)};
+    assert(timed.dev);
+    for (unsigned slow : {0u,1u}) {
+        unsigned control=0xa7000000 | (slow<<27);
+        Byte read[8]={0xd1,0x61,0x30}, data[8]={0xd0};
+        timed.dev->Reset();
+        timed.raw(0);
+        timed.select(3024,1080);
+        timed.dev->StartTimed(read,timed.buf,4,100,control);
+        unsigned ready=700+300*slow;
+        timed.dev->StartTimed(data,timed.buf,4,ready-1,control);
+        assert(timed.buf[2]==255);
+        timed.dev->StartTimed(data,timed.buf,4,ready,control);
+        assert(timed.buf[2]==1);
+    }
+    unsetenv("MELONDS_NCARD_TIMING");
+    unsetenv("MELONDS_NCARD_READ_FAULT");
+    puts("PASS transient bit errors, split transfers, reset and clean backing reads");
+}
+
 static void spread(const char *path)
 {
     setenv("MELONDS_NCARD_TIMING","600:900:1200/1500:1800:2100,0,0",1);
@@ -184,6 +231,7 @@ int main(int argc, char** argv)
     assert(!NCard::Open(argv[1],0x2555d5ec));
     unsetenv("MELONDS_NCARD_MODEL");
     puts("PASS explicit controller profiles independent of NAND identity");
+    readFault(argv[1]);
     spread(argv[1]);
     // Query all 101 positions on each clock, then check the quantiles.
     Bus measured{NCard::Open(argv[1],0x2555d5ec)};

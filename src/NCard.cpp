@@ -122,6 +122,24 @@ std::unique_ptr<NCard> NCard::Open(const char *image, uint32_t id, const char *j
     dev->block = nrio_nand_pages(id);
     if (!parameter("MELONDS_NCARD_BAD_BLOCK", dev->badBlock, dev->pages / dev->block - 1) ||
         !parameter("MELONDS_NCARD_WEAK_PAGE", dev->weakPage, dev->pages - 1)) return {};
+    // One bit on every Nth raw page fetch. Never change the media or ECC.
+    if (const char* spec = std::getenv("MELONDS_NCARD_READ_FAULT"); spec && *spec)
+    {
+        const char* end = spec + std::strlen(spec);
+        auto field = [&](uint32_t& value, bool last) {
+            auto r = std::from_chars(spec, end, value);
+            spec = r.ptr;
+            if (r.ec != std::errc{}) return false;
+            return last ? spec == end : spec != end && *spec++ == ':';
+        };
+        if (dev->reader || !field(dev->faultRow, false) || dev->faultRow >= dev->pages ||
+            !field(dev->faultBit, false) || dev->faultBit >= Main * 8 ||
+            !field(dev->faultPeriod, true) || !dev->faultPeriod)
+        {
+            std::fprintf(stderr,"NCard: READ_FAULT requires a virtual cart and page:bit:period\n");
+            return {};
+        }
+    }
     dev->trace = std::getenv("MELONDS_NCARD_TRACE") != nullptr;
     if (const char *n = std::getenv("MELONDS_NCARD_FAIL_PROGRAM"))
         dev->failProgram = std::strtoul(n, nullptr, 0);
@@ -163,6 +181,8 @@ void NCard::Reset()
     handoff = false;
     CancelPending();
     sequence.fill(0);
+    faultCount = 0;
+    faultActive = false;
     cached = row = ~0u;
     col = map = pending = 0;
     retail={};
@@ -496,7 +516,11 @@ void NCard::Nand(const Byte *cmd)
         break;
     case 0x30:
         if (mode == Mode::Read)
+        {
+            faultActive = selected && row == faultRow && ++faultCount == faultPeriod;
+            if (faultActive) faultCount = 0;
             mode = Mode::Data;
+        }
         break;
     case 0x05:
         mode = Mode::Column;
@@ -792,7 +816,12 @@ int NCard::Start(const Byte *cmd, Byte *data, unsigned n)
         else if (mode == Mode::Data && selected && col <= Record && n <= Record - col)
         {
             if (auto page = Load(row))
+            {
                 std::memcpy(data, page->data() + col, n);
+                unsigned offset = faultBit / 8 - col;
+                if (faultActive && row == faultRow && offset < n)
+                    data[offset] ^= 1u << (faultBit % 8);
+            }
             col += n;
         }
         else
