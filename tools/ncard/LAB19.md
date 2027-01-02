@@ -58,3 +58,21 @@ attempt Continue. Inspect the file select and location captures for
 the player name and location. The optional fourth argument is a copied
 post-save overlay for repeating only the writeback and Continue stages.
 A change to the save file alone is insufficient evidence of progress.
+
+### Reviewing individual launches
+
+Add `--screens captures` to keep a final PNG of the emulator window per
+input. This requires ImageMagick and xdotool. Use a new directory for a
+new run. Existing screenshots are preserved. To send extra input on
+disposable carts, add e.g. `--keys 1500:008,2100:001` for Start and A.
+Frames are absolute and masks are hexadecimal. A game can still be at
+a launcher prompt when a scheduled button arrives. Review the screen
+before interpreting an unchanged bus or intermittent CPU samples as a
+stall. A handoff alone does not confirm gameplay or a successful save.
+
+To resume after a clean row, repeat the same command with `--resume`.
+Completed rows, including failed runs, stay in the CSV. Rows include
+the game code, revision, header CRC and a run identifier. The identifier
+covers the binaries, scripts, format sources, settings, sorted input paths,
+file sizes, modification times and bank markers. It does not hash every
+ROM. Use a new CSV if any file changed in place or the last row was torn.

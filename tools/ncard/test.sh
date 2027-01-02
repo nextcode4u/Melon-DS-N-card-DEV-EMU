@@ -27,3 +27,6 @@ g++ -std=c++17 -O2 -Wall -Wextra -Werror -DNCARD_EEVI_SERVICE -I../../src eevi-b
 cc -O2 -c ../../src/sha1/sha1.c -o "$tmp/sha1.o"
 g++ -std=c++17 -O2 -Wall -Wextra -Werror twl-hash.cpp "$tmp/sha1.o" -o "$tmp/twl-hash"
 "$tmp/twl-hash"
+
+python3 -B test-library-boot.py
+python3 -B test-diagnose.py

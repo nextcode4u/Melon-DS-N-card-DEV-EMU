@@ -25,3 +25,10 @@ for frame in range(960,1500,60):
     bios.line(f'NCard: activity {frame} map=300000 commands=102 mapped=15 writes=0 unknown=0 early=0')
 assert 'BIOS wait' in bios.status() and not bios.handoff
 print('PASS BIOS wait distinguished from no launch')
+
+partial=Trace()
+for frame in range(960,1500,120):
+    sample(partial,frame,20)
+    partial.line(f'NCard: frame {frame+60} ARM9=01ff8100 ARM7=00001160 sync=0000/0000 handoff=b11802fe')
+assert not partial.handoff and partial.status().startswith('intermittent')
+print('PASS intermittent guest execution remains distinct from sustained handoff')

@@ -15,6 +15,7 @@ class Trace:
         self.last=self.first=self.handoff=self.repeated=self.longest=0
         self.pcs=self.activity=self.fault=None
         self.bios_wait=0
+        self.guest_samples=0
         self.warnings=Counter()
         self.first_warning={}
 
@@ -27,6 +28,7 @@ class Trace:
             if self.last>900 and f[4]=='b11802fe' and f[2]=='ffff0238':
                 self.bios_wait+=1
             if self.last>900 and f[4]=='b11802fe' and 0x02000000<=int(f[2],16)<0x02400000:
+                self.guest_samples+=1
                 if not self.first: self.first=self.last
                 if not self.handoff and self.last>=self.first+300: self.handoff=self.first
             else: self.first=0
@@ -57,6 +59,8 @@ class Trace:
         if self.repeated>=10: return 'unchanged CPUs and bus; inspect prompt or stall'
         if self.handoff: return 'handoff with warnings' if self.warnings else 'handoff observed'
         if self.warnings: return 'card warning without handoff'
+        if self.guest_samples and self.activity and self.activity[2]:
+            return 'intermittent guest samples; inspect display'
         return 'review prompt or no handoff'
 
     def report(self):
